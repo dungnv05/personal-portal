@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { sharedRefresh } from '../shared-auth/refreshCoordinator'
+import { resolveNextUrl } from './nextUrl'
 
 /**
  * Shared authentication client for *.yundev.space backed by HttpOnly cookies.
@@ -464,6 +465,39 @@ export async function logout(): Promise<LogoutResult> {
   clearLegacyAuthStorage()
 
   return { error: logoutError }
+}
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  oauth_cancelled: 'Bạn đã hủy đăng nhập bằng Google.',
+  oauth_invalid_state: 'Phiên đăng nhập Google đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.',
+  oauth_exchange_failed: 'Không thể xác thực tài khoản Google. Vui lòng thử lại.',
+  oauth_misconfigured: 'Đăng nhập bằng Google chưa được cấu hình trên máy chủ.',
+  oauth_failed: 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.',
+}
+
+export function getGoogleSignInUrl(search = ''): string {
+  const nextTarget = resolveNextUrl(search)
+  if (!nextTarget) {
+    return '/api/auth/oauth/google'
+  }
+  const params = new URLSearchParams({ next: nextTarget })
+  return `/api/auth/oauth/google?${params.toString()}`
+}
+
+export function signInWithGoogle(search?: string): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+  const effectiveSearch = search ?? window.location.search
+  window.location.assign(getGoogleSignInUrl(effectiveSearch))
+}
+
+export function getOAuthErrorMessage(search: string): string | null {
+  const errorCode = new URLSearchParams(search).get('auth_error')?.trim()
+  if (!errorCode) {
+    return null
+  }
+  return OAUTH_ERROR_MESSAGES[errorCode] ?? OAUTH_ERROR_MESSAGES.oauth_failed
 }
 
 /** Backwards-compatible alias for logout(). */

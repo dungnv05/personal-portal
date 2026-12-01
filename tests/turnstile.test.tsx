@@ -40,9 +40,11 @@ const authMocks = vi.hoisted(() => {
 })
 
 vi.mock('../src/utils/sharedAuth', () => ({
+  getOAuthErrorMessage: () => null,
   getSessionUser: authMocks.getSessionUser,
   logout: authMocks.logout,
   signInWithEmail: authMocks.signInWithEmail,
+  signInWithGoogle: vi.fn(),
   signUpWithEmail: authMocks.signUpWithEmail,
 }))
 

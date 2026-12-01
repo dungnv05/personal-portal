@@ -135,15 +135,23 @@ export function parseCookies(cookieHeader) {
   return cookies;
 }
 
-export function serializeCookie(name, value, { httpOnly, maxAge }) {
+export function serializeCookie(
+  name,
+  value,
+  { httpOnly, maxAge, path = COOKIE_PATH, domain = COOKIE_DOMAIN, secure = true },
+) {
   const parts = [`${name}=${value}`];
   if (httpOnly) {
     parts.push('HttpOnly');
   }
-  parts.push('Secure');
+  if (secure) {
+    parts.push('Secure');
+  }
   parts.push('SameSite=Lax');
-  parts.push(`Path=${COOKIE_PATH}`);
-  parts.push(`Domain=${COOKIE_DOMAIN}`);
+  parts.push(`Path=${path}`);
+  if (domain) {
+    parts.push(`Domain=${domain}`);
+  }
   parts.push(`Max-Age=${maxAge}`);
   return parts.join('; ');
 }
@@ -203,6 +211,179 @@ export function isSessionPastAbsoluteCap(accessToken, nowMs = Date.now()) {
     return true;
   }
   return nowSec - authTime > SESSION_ABSOLUTE_MAX_AGE;
+}
+
+const ALLOWED_APEX_HOST = 'yundev.space';
+const ALLOWED_SUBDOMAIN_SUFFIX = '.yundev.space';
+const HTTPS_SCHEME_PREFIX = /^https:\/\//i;
+const SAME_ORIGIN_BASE = 'https://yundev.space';
+
+export function isAllowedPortalHost(hostname) {
+  if (typeof hostname !== 'string' || hostname.length === 0) {
+    return false;
+  }
+  const normalized = hostname.toLowerCase();
+  if (normalized === ALLOWED_APEX_HOST) {
+    return true;
+  }
+  if (!normalized.endsWith(ALLOWED_SUBDOMAIN_SUFFIX)) {
+    return false;
+  }
+  if (normalized.length <= ALLOWED_SUBDOMAIN_SUFFIX.length) {
+    return false;
+  }
+  if (normalized.startsWith('.') || normalized.includes('..')) {
+    return false;
+  }
+  return true;
+}
+
+export function resolveSafeNextUrl(rawNext, fallback = '/') {
+  if (typeof rawNext !== 'string' || hasControlChars(rawNext)) {
+    return fallback;
+  }
+
+  const candidate = rawNext.trim();
+  if (candidate.length === 0) {
+    return fallback;
+  }
+
+  if (candidate.startsWith('/')) {
+    if (candidate.startsWith('//') || candidate.startsWith('/\\')) {
+      return fallback;
+    }
+    try {
+      const parsed = new URL(candidate, SAME_ORIGIN_BASE);
+      if (parsed.origin !== SAME_ORIGIN_BASE) {
+        return fallback;
+      }
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return fallback;
+    }
+  }
+
+  if (!HTTPS_SCHEME_PREFIX.test(candidate)) {
+    return fallback;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:') {
+      return fallback;
+    }
+    if (parsed.username !== '' || parsed.password !== '') {
+      return fallback;
+    }
+    if (parsed.port !== '') {
+      return fallback;
+    }
+    if (!isAllowedPortalHost(parsed.hostname)) {
+      return fallback;
+    }
+    return parsed.href;
+  } catch {
+    return fallback;
+  }
+}
+
+export function resolveRequestOrigin(req) {
+  const rawHost = (getHeader(req, 'x-forwarded-host') || getHeader(req, 'host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+
+  if (!rawHost) {
+    return { origin: DEFAULT_ALLOWED_ORIGIN, isLocal: false };
+  }
+
+  const localMatch = /^(localhost|127\.0\.0\.1)(?::(\d{1,5}))?$/.exec(rawHost);
+  if (localMatch) {
+    const port = localMatch[2] ? `:${localMatch[2]}` : '';
+    return { origin: `http://${localMatch[1]}${port}`, isLocal: true };
+  }
+
+  if (isAllowedPortalHost(rawHost)) {
+    return { origin: `https://${rawHost}`, isLocal: false };
+  }
+
+  return { origin: DEFAULT_ALLOWED_ORIGIN, isLocal: false };
+}
+
+export function getQueryParam(req, key) {
+  if (req?.query && typeof req.query === 'object') {
+    const value = req.query[key];
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (Array.isArray(value) && typeof value[0] === 'string') {
+      return value[0];
+    }
+  }
+  if (typeof req?.url === 'string') {
+    try {
+      const parsed = new URL(req.url, SAME_ORIGIN_BASE);
+      return parsed.searchParams.get(key) ?? '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+export function getSupabaseConfig() {
+  const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  return { supabaseUrl, supabaseAnonKey };
+}
+
+export async function exchangeSupabasePkceCode(authCode, codeVerifier) {
+  const { supabaseUrl, supabaseAnonKey } = getSupabaseConfig();
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return { status: 'misconfigured' };
+  }
+
+  let response;
+  try {
+    response = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=pkce`, {
+      method: 'POST',
+      headers: {
+        apikey: supabaseAnonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        auth_code: authCode,
+        code_verifier: codeVerifier,
+      }),
+    });
+  } catch {
+    return { status: 'upstream_error' };
+  }
+
+  if (!response || !response.ok) {
+    return { status: 'invalid' };
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    return { status: 'invalid' };
+  }
+
+  const accessToken = typeof payload?.access_token === 'string' ? payload.access_token.trim() : '';
+  const refreshToken = typeof payload?.refresh_token === 'string' ? payload.refresh_token.trim() : '';
+
+  if (!isValidCookieToken(accessToken) || !isValidCookieToken(refreshToken)) {
+    return { status: 'invalid' };
+  }
+
+  return {
+    status: 'ok',
+    accessToken,
+    refreshToken,
+  };
 }
 
 export function computeAccessMaxAge(accessToken) {

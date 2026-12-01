@@ -21,8 +21,10 @@ const {
 }))
 
 vi.mock('../src/utils/sharedAuth', () => ({
+  getOAuthErrorMessage: () => null,
   getSessionUser: mockGetSessionUser,
   signInWithEmail: mockSignInWithEmail,
+  signInWithGoogle: vi.fn(),
   signUpWithEmail: mockSignUpWithEmail,
   updateDisplayName: mockUpdateDisplayName,
   logout: mockLogout,
