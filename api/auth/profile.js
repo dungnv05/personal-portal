@@ -75,6 +75,7 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         data: {
+          custom_display_name: displayName,
           full_name: displayName,
         },
       }),

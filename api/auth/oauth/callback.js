@@ -3,6 +3,8 @@ import {
   COOKIE_DOMAIN,
   REFRESH_MAX_AGE,
   computeAccessMaxAge,
+  exchangeGoogleOAuthCode,
+  exchangeSupabaseIdToken,
   exchangeSupabasePkceCode,
   generateCsrfToken,
   getHeader,
@@ -11,6 +13,7 @@ import {
   resolveRequestOrigin,
   resolveSafeNextUrl,
   serializeCookie,
+  timingSafeEqualStrings,
 } from '../_helpers.js';
 
 const OAUTH_PKCE_COOKIE_NAME = 'sb_oauth_pkce';
@@ -26,12 +29,24 @@ function decodePkceCookie(rawCookie) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return null;
     }
+    const mode = parsed.m === 'direct' ? 'direct' : 'supabase';
     const verifier = typeof parsed.v === 'string' ? parsed.v.trim() : '';
+    const state = typeof parsed.s === 'string' ? parsed.s.trim() : '';
+    const rawNonce = typeof parsed.o === 'string' ? parsed.o.trim() : '';
     const next = typeof parsed.n === 'string' ? parsed.n : '/';
     if (verifier.length < 32) {
       return null;
     }
-    return { verifier, next: resolveSafeNextUrl(next, '/') };
+    if (mode === 'direct' && (state.length < 16 || rawNonce.length < 16)) {
+      return null;
+    }
+    return {
+      mode,
+      verifier,
+      state,
+      rawNonce,
+      next: resolveSafeNextUrl(next, '/'),
+    };
   } catch {
     return null;
   }
@@ -48,8 +63,9 @@ function buildErrorRedirect(errorCode, safeNext) {
 
 /**
  * GET /api/auth/oauth/callback
- * Exchanges the Supabase PKCE authorization code server-side and issues
- * shared *.yundev.space HttpOnly session cookies.
+ * Exchanges the OAuth authorization code server-side (either Direct Google OAuth
+ * -> Supabase id_token, or Supabase PKCE) and issues shared *.yundev.space
+ * HttpOnly session cookies.
  */
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -59,7 +75,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   }
 
-  const { isLocal } = resolveRequestOrigin(req);
+  const { origin, isLocal } = resolveRequestOrigin(req);
   const clearPkceCookie = serializeCookie(OAUTH_PKCE_COOKIE_NAME, '', {
     httpOnly: true,
     maxAge: 0,
@@ -87,7 +103,33 @@ export default async function handler(req, res) {
     return res.status(302).end();
   }
 
-  const exchange = await exchangeSupabasePkceCode(authCode, pkceState.verifier);
+  let exchange;
+  if (pkceState.mode === 'direct') {
+    const queryState = getQueryParam(req, 'state').trim();
+    if (!timingSafeEqualStrings(queryState, pkceState.state)) {
+      res.setHeader('Set-Cookie', clearPkceCookie);
+      res.setHeader('Location', buildErrorRedirect('oauth_invalid_state', safeNext));
+      return res.status(302).end();
+    }
+
+    const callbackUrl = `${origin}/api/auth/oauth/callback`;
+    const googleExchange = await exchangeGoogleOAuthCode(authCode, pkceState.verifier, callbackUrl);
+    if (googleExchange.status === 'misconfigured') {
+      res.setHeader('Set-Cookie', clearPkceCookie);
+      res.setHeader('Location', buildErrorRedirect('oauth_misconfigured', safeNext));
+      return res.status(302).end();
+    }
+    if (googleExchange.status !== 'ok') {
+      res.setHeader('Set-Cookie', clearPkceCookie);
+      res.setHeader('Location', buildErrorRedirect('oauth_exchange_failed', safeNext));
+      return res.status(302).end();
+    }
+
+    exchange = await exchangeSupabaseIdToken(googleExchange.idToken, pkceState.rawNonce);
+  } else {
+    exchange = await exchangeSupabasePkceCode(authCode, pkceState.verifier);
+  }
+
   if (exchange.status === 'misconfigured') {
     res.setHeader('Set-Cookie', clearPkceCookie);
     res.setHeader('Location', buildErrorRedirect('oauth_misconfigured', safeNext));

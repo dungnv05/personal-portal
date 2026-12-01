@@ -1568,7 +1568,12 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
           Authorization: `Bearer ${validToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ data: { full_name: 'Yun Nguyen' } }),
+        body: JSON.stringify({
+          data: {
+            custom_display_name: 'Yun Nguyen',
+            full_name: 'Yun Nguyen',
+          },
+        }),
       })
       expect(res.statusCode).toBe(200)
       expect(res.body).toEqual({

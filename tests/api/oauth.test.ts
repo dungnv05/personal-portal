@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import crypto from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildUserPayload } from '../../api/auth/_helpers.js'
 import googleOAuthHandler from '../../api/auth/oauth/google.js'
 import oauthCallbackHandler from '../../api/auth/oauth/callback.js'
 
@@ -77,10 +78,14 @@ function encodePkceCookie(verifier: string, next = '/'): string {
 describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
   const originalSupabaseUrl = process.env.SUPABASE_URL
   const originalSupabaseAnonKey = process.env.SUPABASE_ANON_KEY
+  const originalGoogleClientId = process.env.GOOGLE_CLIENT_ID
+  const originalGoogleClientSecret = process.env.GOOGLE_CLIENT_SECRET
 
   beforeEach(() => {
     process.env.SUPABASE_URL = TEST_SUPABASE_URL
     process.env.SUPABASE_ANON_KEY = TEST_SUPABASE_ANON_KEY
+    delete process.env.GOOGLE_CLIENT_ID
+    delete process.env.GOOGLE_CLIENT_SECRET
   })
 
   afterEach(() => {
@@ -98,6 +103,18 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
       delete process.env.SUPABASE_ANON_KEY
     } else {
       process.env.SUPABASE_ANON_KEY = originalSupabaseAnonKey
+    }
+
+    if (originalGoogleClientId === undefined) {
+      delete process.env.GOOGLE_CLIENT_ID
+    } else {
+      process.env.GOOGLE_CLIENT_ID = originalGoogleClientId
+    }
+
+    if (originalGoogleClientSecret === undefined) {
+      delete process.env.GOOGLE_CLIENT_SECRET
+    } else {
+      process.env.GOOGLE_CLIENT_SECRET = originalGoogleClientSecret
     }
   })
 
@@ -326,6 +343,207 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
       expect(res.statusCode).toBe(302)
       expect(res.getHeader('location')).toBe('/?auth_error=oauth_exchange_failed')
       expect(String(res.getHeader('set-cookie'))).toContain('Max-Age=0')
+    })
+  })
+
+  describe('Direct Google OAuth mode (GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET)', () => {
+    beforeEach(() => {
+      process.env.GOOGLE_CLIENT_ID = 'google-client-id.apps.googleusercontent.com'
+      process.env.GOOGLE_CLIENT_SECRET = 'google-client-secret'
+    })
+
+    it('redirects directly to Google OAuth 2.0 with state, SHA-256 nonce, and S256 PKCE challenge', async () => {
+      const req = createMockReq({
+        url: '/api/auth/oauth/google?next=https%3A%2F%2Fbrse.yundev.space%2F',
+        headers: { host: 'www.yundev.space' },
+      })
+      const res = createMockRes()
+
+      await googleOAuthHandler(req, res)
+
+      expect(res.statusCode).toBe(302)
+      const parsedLocation = new URL(String(res.getHeader('location') ?? ''))
+      expect(`${parsedLocation.origin}${parsedLocation.pathname}`).toBe(
+        'https://accounts.google.com/o/oauth2/v2/auth',
+      )
+      expect(parsedLocation.searchParams.get('client_id')).toBe(
+        'google-client-id.apps.googleusercontent.com',
+      )
+      expect(parsedLocation.searchParams.get('redirect_uri')).toBe(
+        'https://www.yundev.space/api/auth/oauth/callback',
+      )
+      expect(parsedLocation.searchParams.get('response_type')).toBe('code')
+      expect(parsedLocation.searchParams.get('scope')).toBe('openid email profile')
+      expect(parsedLocation.searchParams.get('code_challenge_method')).toBe('S256')
+      expect(parsedLocation.searchParams.get('prompt')).toBe('select_account')
+
+      const setCookie = String(res.getHeader('set-cookie') ?? '')
+      const cookieValue = setCookie.split(';')[0].replace('sb_oauth_pkce=', '')
+      const decoded = JSON.parse(Buffer.from(cookieValue, 'base64url').toString('utf8')) as {
+        m: string
+        v: string
+        s: string
+        o: string
+        n: string
+      }
+
+      expect(decoded.m).toBe('direct')
+      expect(decoded.n).toBe('https://brse.yundev.space/')
+      expect(parsedLocation.searchParams.get('state')).toBe(decoded.s)
+      expect(parsedLocation.searchParams.get('nonce')).toBe(
+        crypto.createHash('sha256').update(decoded.o).digest('hex'),
+      )
+      expect(parsedLocation.searchParams.get('code_challenge')).toBe(
+        crypto.createHash('sha256').update(decoded.v).digest('base64url'),
+      )
+    })
+
+    it('rejects callback when state mismatches in direct mode', async () => {
+      const directCookie = Buffer.from(
+        JSON.stringify({
+          m: 'direct',
+          v: 'v'.repeat(43),
+          s: 'expected-state-1234567890',
+          o: 'raw-nonce-1234567890',
+          n: '/',
+        }),
+        'utf8',
+      ).toString('base64url')
+
+      const req = createMockReq({
+        url: '/api/auth/oauth/callback?code=google-code&state=wrong-state-9999999999',
+        headers: {
+          host: 'www.yundev.space',
+          cookie: `sb_oauth_pkce=${directCookie}`,
+        },
+      })
+      const res = createMockRes()
+
+      await oauthCallbackHandler(req, res)
+
+      expect(res.statusCode).toBe(302)
+      expect(res.getHeader('location')).toBe('/?auth_error=oauth_invalid_state')
+      expect(String(res.getHeader('set-cookie'))).toContain('Max-Age=0')
+    })
+
+    it('exchanges Google code for id_token, signs in via Supabase grant_type=id_token, and sets shared cookies', async () => {
+      vi.useFakeTimers()
+      const fixedNowMs = Date.UTC(2026, 11, 1, 12, 0, 0)
+      vi.setSystemTime(fixedNowMs)
+
+      const nowSeconds = Math.floor(fixedNowMs / 1000)
+      const accessToken = createFakeJwt({ sub: 'google-direct-1', exp: nowSeconds + 3000 })
+      const refreshToken = 'google-direct-refresh-token'
+      const verifier = 'd'.repeat(43)
+      const state = 'valid-state-1234567890'
+      const rawNonce = 'valid-nonce-1234567890'
+
+      const directCookie = Buffer.from(
+        JSON.stringify({
+          m: 'direct',
+          v: verifier,
+          s: state,
+          o: rawNonce,
+          n: 'https://tinh-luong.yundev.space/',
+        }),
+        'utf8',
+      ).toString('base64url')
+
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === 'https://oauth2.googleapis.com/token') {
+          return new Response(JSON.stringify({ id_token: 'google-oidc-id-token' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        if (url === `${TEST_SUPABASE_URL}/auth/v1/token?grant_type=id_token`) {
+          return new Response(
+            JSON.stringify({ access_token: accessToken, refresh_token: refreshToken }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        return new Response('unexpected', { status: 500 })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const req = createMockReq({
+        url: `/api/auth/oauth/callback?code=google-auth-code&state=${state}`,
+        headers: {
+          host: 'www.yundev.space',
+          cookie: `sb_oauth_pkce=${directCookie}`,
+        },
+      })
+      const res = createMockRes()
+
+      await oauthCallbackHandler(req, res)
+
+      expect(fetchMock).toHaveBeenNthCalledWith(1, 'https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: 'google-auth-code',
+          client_id: 'google-client-id.apps.googleusercontent.com',
+          client_secret: 'google-client-secret',
+          redirect_uri: 'https://www.yundev.space/api/auth/oauth/callback',
+          grant_type: 'authorization_code',
+          code_verifier: verifier,
+        }).toString(),
+      })
+
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        2,
+        `${TEST_SUPABASE_URL}/auth/v1/token?grant_type=id_token`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: TEST_SUPABASE_ANON_KEY,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            provider: 'google',
+            id_token: 'google-oidc-id-token',
+            nonce: rawNonce,
+          }),
+        },
+      )
+
+      expect(res.statusCode).toBe(302)
+      expect(res.getHeader('location')).toBe('https://tinh-luong.yundev.space/')
+      const cookiesList = res.getHeader('set-cookie') as string[]
+      expect(cookiesList[0]).toBe(
+        `sb_access=${accessToken}; HttpOnly; Secure; SameSite=Lax; Path=/; Domain=.yundev.space; Max-Age=3000`,
+      )
+      expect(cookiesList[1]).toBe(
+        `sb_refresh=${refreshToken}; HttpOnly; Secure; SameSite=Lax; Path=/; Domain=.yundev.space; Max-Age=2592000`,
+      )
+      expect(cookiesList[3]).toContain('sb_oauth_pkce=;')
+      expect(cookiesList[3]).toContain('Max-Age=0')
+    })
+  })
+
+  describe('buildUserPayload custom display name precedence', () => {
+    it('prefers custom_display_name over Google-synced full_name', () => {
+      const user = buildUserPayload({
+        id: 'user-1',
+        email: 'yun@gmail.com',
+        user_metadata: {
+          full_name: 'Google Account Name',
+          custom_display_name: 'Yun Custom',
+        },
+      })
+      expect(user.display_name).toBe('Yun Custom')
+    })
+
+    it('falls back to full_name when custom_display_name is not set', () => {
+      const user = buildUserPayload({
+        id: 'user-1',
+        email: 'yun@gmail.com',
+        user_metadata: {
+          full_name: 'Google Account Name',
+        },
+      })
+      expect(user.display_name).toBe('Google Account Name')
     })
   })
 })

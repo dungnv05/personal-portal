@@ -337,6 +337,121 @@ export function getSupabaseConfig() {
   return { supabaseUrl, supabaseAnonKey };
 }
 
+export function getGoogleOAuthConfig() {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  return {
+    clientId,
+    clientSecret,
+    enabled: clientId.length > 0 && clientSecret.length > 0,
+  };
+}
+
+export async function exchangeGoogleOAuthCode(authCode, codeVerifier, redirectUri) {
+  const { clientId, clientSecret, enabled } = getGoogleOAuthConfig();
+
+  if (!enabled) {
+    return { status: 'misconfigured' };
+  }
+
+  const form = new URLSearchParams({
+    code: authCode,
+    client_id: clientId,
+    client_secret: clientSecret,
+    redirect_uri: redirectUri,
+    grant_type: 'authorization_code',
+    code_verifier: codeVerifier,
+  });
+
+  let response;
+  try {
+    response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: form.toString(),
+    });
+  } catch {
+    return { status: 'upstream_error' };
+  }
+
+  if (!response || !response.ok) {
+    return { status: 'invalid' };
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    return { status: 'invalid' };
+  }
+
+  const idToken = typeof payload?.id_token === 'string' ? payload.id_token.trim() : '';
+  if (!idToken) {
+    return { status: 'invalid' };
+  }
+
+  return {
+    status: 'ok',
+    idToken,
+  };
+}
+
+export async function exchangeSupabaseIdToken(idToken, rawNonce) {
+  const { supabaseUrl, supabaseAnonKey } = getSupabaseConfig();
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return { status: 'misconfigured' };
+  }
+
+  const body = {
+    provider: 'google',
+    id_token: idToken,
+  };
+  if (typeof rawNonce === 'string' && rawNonce.length > 0) {
+    body.nonce = rawNonce;
+  }
+
+  let response;
+  try {
+    response = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=id_token`, {
+      method: 'POST',
+      headers: {
+        apikey: supabaseAnonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { status: 'upstream_error' };
+  }
+
+  if (!response || !response.ok) {
+    return { status: 'invalid' };
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    return { status: 'invalid' };
+  }
+
+  const accessToken = typeof payload?.access_token === 'string' ? payload.access_token.trim() : '';
+  const refreshToken = typeof payload?.refresh_token === 'string' ? payload.refresh_token.trim() : '';
+
+  if (!isValidCookieToken(accessToken) || !isValidCookieToken(refreshToken)) {
+    return { status: 'invalid' };
+  }
+
+  return {
+    status: 'ok',
+    accessToken,
+    refreshToken,
+  };
+}
+
 export async function exchangeSupabasePkceCode(authCode, codeVerifier) {
   const { supabaseUrl, supabaseAnonKey } = getSupabaseConfig();
 
@@ -468,8 +583,9 @@ export function buildUserPayload(rawUser) {
       ? rawUser.user_metadata
       : null;
   const displayName =
-    sanitizeDisplayName(metadata?.full_name) ??
+    sanitizeDisplayName(metadata?.custom_display_name) ??
     sanitizeDisplayName(metadata?.display_name) ??
+    sanitizeDisplayName(metadata?.full_name) ??
     null;
   const avatarUrl =
     sanitizeAvatarUrl(metadata?.avatar_url) ??
