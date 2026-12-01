@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import crypto from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildUserPayload } from '../../api/auth/_helpers.js'
+import { resetMemoryRateLimitStore } from '../../api/auth/_ratelimit.js'
 import googleOAuthHandler from '../../api/auth/oauth/google.js'
 import oauthCallbackHandler from '../../api/auth/oauth/callback.js'
 
@@ -80,12 +81,17 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
   const originalSupabaseAnonKey = process.env.SUPABASE_ANON_KEY
   const originalGoogleClientId = process.env.GOOGLE_CLIENT_ID
   const originalGoogleClientSecret = process.env.GOOGLE_CLIENT_SECRET
+  const originalVercelEnv = process.env.VERCEL_ENV
+  const originalVercel = process.env.VERCEL
 
   beforeEach(() => {
+    resetMemoryRateLimitStore()
     process.env.SUPABASE_URL = TEST_SUPABASE_URL
     process.env.SUPABASE_ANON_KEY = TEST_SUPABASE_ANON_KEY
     delete process.env.GOOGLE_CLIENT_ID
     delete process.env.GOOGLE_CLIENT_SECRET
+    delete process.env.VERCEL_ENV
+    delete process.env.VERCEL
   })
 
   afterEach(() => {
@@ -115,6 +121,18 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
       delete process.env.GOOGLE_CLIENT_SECRET
     } else {
       process.env.GOOGLE_CLIENT_SECRET = originalGoogleClientSecret
+    }
+
+    if (originalVercelEnv === undefined) {
+      delete process.env.VERCEL_ENV
+    } else {
+      process.env.VERCEL_ENV = originalVercelEnv
+    }
+
+    if (originalVercel === undefined) {
+      delete process.env.VERCEL
+    } else {
+      process.env.VERCEL = originalVercel
     }
   })
 
@@ -195,6 +213,49 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
       )
     })
 
+    it('rejects unlisted wildcard subdomain old.yundev.space in both next and Host header', async () => {
+      const req = createMockReq({
+        url: '/api/auth/oauth/google?next=https%3A%2F%2Fold.yundev.space%2Fdashboard',
+        headers: { host: 'old.yundev.space' },
+      })
+      const res = createMockRes()
+
+      await googleOAuthHandler(req, res)
+
+      expect(res.statusCode).toBe(302)
+      const parsedLocation = new URL(String(res.getHeader('location') ?? ''))
+      expect(parsedLocation.searchParams.get('redirect_to')).toBe(
+        'https://yundev.space/api/auth/oauth/callback',
+      )
+
+      const setCookie = String(res.getHeader('set-cookie') ?? '')
+      const cookieValue = setCookie.split(';')[0].replace('sb_oauth_pkce=', '')
+      const decoded = JSON.parse(Buffer.from(cookieValue, 'base64url').toString('utf8')) as {
+        n: string
+      }
+      expect(decoded.n).toBe('/')
+    })
+
+    it('rejects localhost Host header in production and falls back to https://yundev.space', async () => {
+      process.env.VERCEL_ENV = 'production'
+      process.env.VERCEL = '1'
+
+      const req = createMockReq({
+        url: '/api/auth/oauth/google',
+        headers: { host: 'localhost:5173' },
+      })
+      const res = createMockRes()
+
+      await googleOAuthHandler(req, res)
+
+      expect(res.statusCode).toBe(302)
+      const parsedLocation = new URL(String(res.getHeader('location') ?? ''))
+      expect(parsedLocation.searchParams.get('redirect_to')).toBe(
+        'https://yundev.space/api/auth/oauth/callback',
+      )
+      expect(String(res.getHeader('set-cookie') ?? '')).toContain('Secure')
+    })
+
     it('returns 405 for non-GET methods', async () => {
       const req = createMockReq({ method: 'POST' })
       const res = createMockRes()
@@ -224,7 +285,11 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
       vi.setSystemTime(fixedNowMs)
 
       const nowSeconds = Math.floor(fixedNowMs / 1000)
-      const accessToken = createFakeJwt({ sub: 'google-user-1', exp: nowSeconds + 2400 })
+      const accessToken = createFakeJwt({
+        sub: 'google-user-1',
+        exp: nowSeconds + 2400,
+        amr: [{ method: 'oauth', timestamp: nowSeconds }],
+      })
       const refreshToken = 'google-refresh-token-xyz'
       const verifier = 'a'.repeat(43)
       const pkceCookie = encodePkceCookie(verifier, 'https://tinh-luong.yundev.space/salary')
@@ -344,6 +409,43 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
       expect(res.getHeader('location')).toBe('/?auth_error=oauth_exchange_failed')
       expect(String(res.getHeader('set-cookie'))).toContain('Max-Age=0')
     })
+
+    it('redirects with oauth_exchange_failed when exchanged JWT fails absolute session cap', async () => {
+      const verifier = 'e'.repeat(43)
+      const pkceCookie = encodePkceCookie(verifier, 'https://brse.yundev.space/')
+      const expiredJwt = createFakeJwt({
+        sub: 'google-user-old',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        amr: [{ method: 'oauth', timestamp: Math.floor(Date.now() / 1000) - 15 * 24 * 60 * 60 }],
+      })
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          new Response(
+            JSON.stringify({ access_token: expiredJwt, refresh_token: 'refresh-old' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      )
+
+      const req = createMockReq({
+        url: '/api/auth/oauth/callback?code=old-code',
+        headers: {
+          host: 'yundev.space',
+          cookie: `sb_oauth_pkce=${pkceCookie}`,
+        },
+      })
+      const res = createMockRes()
+
+      await oauthCallbackHandler(req, res)
+
+      expect(res.statusCode).toBe(302)
+      expect(res.getHeader('location')).toBe(
+        '/?auth_error=oauth_exchange_failed&next=https%3A%2F%2Fbrse.yundev.space%2F',
+      )
+      expect(String(res.getHeader('set-cookie'))).toContain('sb_oauth_pkce=;')
+      expect(String(res.getHeader('set-cookie'))).toContain('Max-Age=0')
+    })
   })
 
   describe('Direct Google OAuth mode (GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET)', () => {
@@ -432,7 +534,11 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
       vi.setSystemTime(fixedNowMs)
 
       const nowSeconds = Math.floor(fixedNowMs / 1000)
-      const accessToken = createFakeJwt({ sub: 'google-direct-1', exp: nowSeconds + 3000 })
+      const accessToken = createFakeJwt({
+        sub: 'google-direct-1',
+        exp: nowSeconds + 3000,
+        amr: [{ method: 'oauth', timestamp: nowSeconds }],
+      })
       const refreshToken = 'google-direct-refresh-token'
       const verifier = 'd'.repeat(43)
       const state = 'valid-state-1234567890'
@@ -544,6 +650,42 @@ describe('Google OAuth PKCE endpoints (/api/auth/oauth/*)', () => {
         },
       })
       expect(user.display_name).toBe('Google Account Name')
+    })
+
+    it('prefers custom_avatar_url over Google avatar_url and picture, with fallback chain', () => {
+      const customUser = buildUserPayload({
+        id: 'user-1',
+        email: 'yun@gmail.com',
+        user_metadata: {
+          custom_avatar_url: 'https://example.supabase.co/storage/v1/object/public/avatars/user-1/avatar.png?v=1',
+          avatar_url: 'https://lh3.googleusercontent.com/avatar',
+          picture: 'https://lh3.googleusercontent.com/picture',
+        },
+      })
+      expect(customUser.avatar_url).toBe(
+        'https://example.supabase.co/storage/v1/object/public/avatars/user-1/avatar.png?v=1',
+      )
+      expect(Object.keys(customUser).sort()).toEqual(['avatar_url', 'display_name', 'email', 'id'])
+
+      const fallbackAvatarUrl = buildUserPayload({
+        id: 'user-2',
+        email: 'yun@gmail.com',
+        user_metadata: {
+          custom_avatar_url: null,
+          avatar_url: 'https://lh3.googleusercontent.com/avatar',
+          picture: 'https://lh3.googleusercontent.com/picture',
+        },
+      })
+      expect(fallbackAvatarUrl.avatar_url).toBe('https://lh3.googleusercontent.com/avatar')
+
+      const fallbackPicture = buildUserPayload({
+        id: 'user-3',
+        email: 'yun@gmail.com',
+        user_metadata: {
+          picture: 'https://lh3.googleusercontent.com/picture',
+        },
+      })
+      expect(fallbackPicture.avatar_url).toBe('https://lh3.googleusercontent.com/picture')
     })
   })
 })

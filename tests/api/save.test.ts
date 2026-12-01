@@ -1213,4 +1213,35 @@ describe('GET / PUT / POST /api/save', () => {
     expect(source).not.toContain('SERVICE_ROLE')
     expect(source).not.toContain('SECRET_KEY')
   })
+
+  it('19. GET returns 502 corrupt_save when stored DB row fails save schema validation', async () => {
+    const token = makeAccessCookie()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/auth/v1/user')) {
+          return new Response(JSON.stringify({ id: USER_A }), { status: 200 })
+        }
+        if (url.includes('/rest/v1/game_saves')) {
+          return new Response(
+            JSON.stringify([{ data: { schemaVersion: 1, broken: true }, version: 3, updated_at: '2026-12-01T00:00:00Z' }]),
+            { status: 200 },
+          )
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      }),
+    )
+
+    const res = createMockRes()
+    await saveHandler(
+      createMockReq({
+        method: 'GET',
+        headers: { origin: ORIGIN, cookie: `sb_access=${token}` },
+        query: { game: 'vang-vong', slot: '0' },
+      }),
+      res,
+    )
+    expect(res.statusCode).toBe(502)
+    expect(res.body).toEqual({ ok: false, error: 'corrupt_save' })
+  })
 })

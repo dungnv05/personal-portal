@@ -373,6 +373,10 @@ export default async function handler(req, res) {
 
     if (Array.isArray(rows) && rows.length > 0) {
       const row = rows[0];
+      const sv = validateVangVongSave(row.data, { nowMs: Number.MAX_SAFE_INTEGER });
+      if (!sv.ok) {
+        return res.status(502).json({ ok: false, error: 'corrupt_save' });
+      }
       return res.status(200).json({
         ok: true,
         save: {

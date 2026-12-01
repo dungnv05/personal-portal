@@ -8,6 +8,7 @@ import {
   resolveSafeNextUrl,
   serializeCookie,
 } from '../_helpers.js';
+import { rateLimit } from '../_ratelimit.js';
 
 const OAUTH_PKCE_COOKIE_NAME = 'sb_oauth_pkce';
 const OAUTH_PKCE_COOKIE_PATH = '/api/auth/oauth';
@@ -29,6 +30,10 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
     return res.status(405).json({ ok: false, error: 'method_not_allowed' });
+  }
+
+  if (await rateLimit(req, res, { bucket: 'oauth', limit: 20, windowSec: 60 })) {
+    return;
   }
 
   const { supabaseUrl, supabaseAnonKey } = getSupabaseConfig();

@@ -1,3 +1,4 @@
+import { isAllowedOrigin } from '../../shared/allowed-origins.js';
 import {
   REFRESH_MAX_AGE,
   applyCors,
@@ -10,6 +11,7 @@ import {
   isValidCookieToken,
   parseCookies,
   serializeCookie,
+  shouldAllowDevOrigins,
   timingSafeEqualStrings,
   validateSupabaseAccessToken,
 } from './_helpers.js';
@@ -74,6 +76,11 @@ export default async function handler(req, res) {
 
   if (await rateLimit(req, res, { bucket: 'refresh', limit: 30, windowSec: 60 })) {
     return;
+  }
+
+  const origin = getHeader(req, 'origin').trim();
+  if (origin && !isAllowedOrigin(origin, { allowDev: shouldAllowDevOrigins() })) {
+    return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
   }
 
   const cookies = parseCookies(getHeader(req, 'cookie'));

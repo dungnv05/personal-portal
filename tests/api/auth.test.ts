@@ -13,7 +13,7 @@ import {
   isSessionPastAbsoluteCap,
   shouldAllowDevOrigins,
 } from '../../api/auth/_helpers.js'
-import { resetMemoryRateLimitStore } from '../../api/auth/_ratelimit.js'
+import { getClientIp, resetMemoryRateLimitStore } from '../../api/auth/_ratelimit.js'
 
 type MockRequest = {
   method: string
@@ -568,7 +568,10 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
       }
     })
 
-    it('returns 200 and clears sb_access, sb_refresh, and csrf cookies on matching CSRF token', async () => {
+    it('returns 200, revokes sb_access on Supabase /auth/v1/logout?scope=local, and clears cookies on matching CSRF token', async () => {
+      const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })))
+      vi.stubGlobal('fetch', fetchMock)
+
       const req = createMockReq({
         method: 'POST',
         headers: {
@@ -581,6 +584,13 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
 
       await logoutHandler(req, res)
 
+      expect(fetchMock).toHaveBeenCalledWith(`${TEST_SUPABASE_URL}/auth/v1/logout?scope=local`, {
+        method: 'POST',
+        headers: {
+          apikey: TEST_SUPABASE_ANON_KEY,
+          Authorization: 'Bearer tok',
+        },
+      })
       expect(res.statusCode).toBe(200)
       expect(res.body).toEqual({ ok: true })
       expect(res.getHeader('set-cookie')).toEqual([
@@ -588,6 +598,44 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
         'sb_refresh=; HttpOnly; Secure; SameSite=Lax; Path=/; Domain=.yundev.space; Max-Age=0',
         'csrf=; Secure; SameSite=Lax; Path=/; Domain=.yundev.space; Max-Age=0',
       ])
+    })
+
+    it('still clears cookies and returns 200 when Supabase logout revoke fails, and rejects disallowed Origin with 403', async () => {
+      const fetchMock = vi.fn(() => Promise.reject(new TypeError('network error')))
+      vi.stubGlobal('fetch', fetchMock)
+
+      const okRes = createMockRes()
+      await logoutHandler(
+        createMockReq({
+          method: 'POST',
+          headers: {
+            origin: 'https://yundev.space',
+            cookie: `sb_access=tok; sb_refresh=ref; csrf=${validCsrf}`,
+            'x-csrf-token': validCsrf,
+          },
+        }),
+        okRes,
+      )
+      expect(okRes.statusCode).toBe(200)
+      expect(okRes.body).toEqual({ ok: true })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      const badOriginRes = createMockRes()
+      await logoutHandler(
+        createMockReq({
+          method: 'POST',
+          headers: {
+            origin: 'https://evil.example',
+            cookie: `sb_access=tok; sb_refresh=ref; csrf=${validCsrf}`,
+            'x-csrf-token': validCsrf,
+          },
+        }),
+        badOriginRes,
+      )
+      expect(badOriginRes.statusCode).toBe(403)
+      expect(badOriginRes.body).toEqual({ ok: false, error: 'origin_not_allowed' })
+      expect(badOriginRes.getHeader('set-cookie')).toBeUndefined()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -802,6 +850,29 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
 
       expect(res.statusCode).toBe(403)
       expect(res.body).toEqual({ ok: false, error: 'csrf_mismatch' })
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('returns 403 origin_not_allowed when Origin header is disallowed', async () => {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+
+      for (const badOrigin of ['https://evil.example', 'https://old.yundev.space']) {
+        const res = createMockRes()
+        await refreshHandler(
+          createMockReq({
+            method: 'POST',
+            headers: {
+              origin: badOrigin,
+              cookie: `sb_refresh=old-refresh; csrf=${validCsrf}`,
+              'x-csrf-token': validCsrf,
+            },
+          }),
+          res,
+        )
+        expect(res.statusCode).toBe(403)
+        expect(res.body).toEqual({ ok: false, error: 'origin_not_allowed' })
+      }
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
@@ -1385,6 +1456,56 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
       expect(blockedRes.getHeader('retry-after')).toBeDefined()
     })
 
+    it('prefers x-real-ip over spoofed x-forwarded-for so rotating x-forwarded-for cannot bypass rate limits', async () => {
+      vi.stubGlobal('fetch', vi.fn())
+
+      expect(
+        getClientIp(
+          createMockReq({
+            headers: {
+              'x-real-ip': '198.51.100.77',
+              'x-forwarded-for': '203.0.113.1, 10.0.0.1',
+            },
+          }),
+        ),
+      ).toBe('198.51.100.77')
+
+      for (let i = 0; i < 10; i += 1) {
+        const res = createMockRes()
+        await sessionHandler(
+          createMockReq({
+            method: 'POST',
+            headers: {
+              'x-real-ip': '198.51.100.77',
+              'x-forwarded-for': `203.0.113.${i + 1}`,
+              origin: 'https://yundev.space',
+              'content-type': 'application/json',
+            },
+            body: {},
+          }),
+          res,
+        )
+        expect(res.statusCode).toBe(401)
+      }
+
+      const blockedRes = createMockRes()
+      await sessionHandler(
+        createMockReq({
+          method: 'POST',
+          headers: {
+            'x-real-ip': '198.51.100.77',
+            'x-forwarded-for': '203.0.113.250',
+            origin: 'https://yundev.space',
+            'content-type': 'application/json',
+          },
+          body: {},
+        }),
+        blockedRes,
+      )
+      expect(blockedRes.statusCode).toBe(429)
+      expect(blockedRes.body).toEqual({ ok: false, error: 'rate_limited' })
+    })
+
     it('uses Upstash REST when env vars are set and falls back to memory on Upstash error', async () => {
       process.env.UPSTASH_REDIS_REST_URL = 'https://redis.upstash.test'
       process.env.UPSTASH_REDIS_REST_TOKEN = 'upstash-test-token'
@@ -1685,6 +1806,34 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
       )
       expect(upstream401Res.statusCode).toBe(401)
       expect(upstream401Res.body).toEqual({ ok: false, error: 'unauthorized' })
+    })
+
+    it('returns 403 origin_not_allowed when Origin header is disallowed', async () => {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+
+      const validToken = makeJwt({
+        amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) - 60 }],
+      })
+
+      for (const badOrigin of ['https://evil.example', 'https://old.yundev.space']) {
+        const res = createMockRes()
+        await profileHandler(
+          createMockReq({
+            method: 'POST',
+            headers: {
+              origin: badOrigin,
+              cookie: `sb_access=${validToken}; csrf=${validCsrf}`,
+              'x-csrf-token': validCsrf,
+            },
+            body: { display_name: 'Yun' },
+          }),
+          res,
+        )
+        expect(res.statusCode).toBe(403)
+        expect(res.body).toEqual({ ok: false, error: 'origin_not_allowed' })
+      }
+      expect(fetchMock).not.toHaveBeenCalled()
     })
   })
 })

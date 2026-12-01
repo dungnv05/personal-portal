@@ -802,7 +802,7 @@ function sanitizeAuthBase(raw: string | null): string {
 }
 
 function sanitizeProfileUrl(raw: string | null, authBase: string): string {
-  const fallback = `${authBase}/?view=profile`
+  const fallback = `${authBase}/profile`
   if (!raw || hasUnsafeUrlChars(raw)) {
     return fallback
   }
@@ -2097,6 +2097,9 @@ export class YunHeader extends HTMLElement {
       profileLink.setAttribute('role', 'menuitem')
       profileLink.href = this.profileUrl
       profileLink.textContent = 'Hồ sơ'
+      profileLink.addEventListener('click', () => {
+        this._setMenuOpen(false, false)
+      })
 
       const divider = document.createElement('hr')
       divider.className = 'yh-menu-divider'
@@ -2119,6 +2122,9 @@ export class YunHeader extends HTMLElement {
         homeLink.setAttribute('role', 'menuitem')
         homeLink.href = this.authBase
         homeLink.textContent = 'Về YunDev.space'
+        homeLink.addEventListener('click', () => {
+          this._setMenuOpen(false, false)
+        })
         menu.appendChild(homeLink)
       }
       menu.append(divider, logoutBtn)
@@ -2206,6 +2212,9 @@ export class YunHeader extends HTMLElement {
       profileLink.className = 'yh-menu-item'
       profileLink.href = this.profileUrl
       profileLink.textContent = 'Hồ sơ'
+      profileLink.addEventListener('click', () => {
+        this._setSheetOpen(false, false)
+      })
 
       const logoutBtn = document.createElement('button')
       logoutBtn.type = 'button'
@@ -2222,6 +2231,9 @@ export class YunHeader extends HTMLElement {
         homeLink.className = 'yh-menu-item'
         homeLink.href = this.authBase
         homeLink.textContent = 'Về YunDev.space'
+        homeLink.addEventListener('click', () => {
+          this._setSheetOpen(false, false)
+        })
         actions.appendChild(homeLink)
       }
       actions.appendChild(logoutBtn)

@@ -22,12 +22,31 @@ const authMocks = vi.hoisted(() => {
       error: null,
     }),
   )
+  const updateDisplayName = vi.fn(async (name: string) => ({
+    user: { id: 'user-1', email: 'yun@yundev.space', display_name: name, avatar_url: null },
+    error: null,
+  }))
+  const uploadAvatar = vi.fn(async () => ({
+    user: { id: 'user-1', email: 'yun@yundev.space', display_name: 'Yun', avatar_url: null },
+    error: null,
+  }))
+  const removeCustomAvatar = vi.fn(async () => ({
+    user: { id: 'user-1', email: 'yun@yundev.space', display_name: 'Yun', avatar_url: null },
+    error: null,
+  }))
+  const isCustomAvatarUrl = vi.fn((url?: string | null) =>
+    Boolean(url && url.includes('/storage/v1/object/public/avatars/')),
+  )
 
   const reset = () => {
     getSessionUser.mockClear()
     logout.mockClear()
     signInWithEmail.mockClear()
     signUpWithEmail.mockClear()
+    updateDisplayName.mockClear()
+    uploadAvatar.mockClear()
+    removeCustomAvatar.mockClear()
+    isCustomAvatarUrl.mockClear()
   }
 
   return {
@@ -35,6 +54,10 @@ const authMocks = vi.hoisted(() => {
     logout,
     signInWithEmail,
     signUpWithEmail,
+    updateDisplayName,
+    uploadAvatar,
+    removeCustomAvatar,
+    isCustomAvatarUrl,
     reset,
   }
 })
@@ -42,10 +65,14 @@ const authMocks = vi.hoisted(() => {
 vi.mock('../src/utils/sharedAuth', () => ({
   getOAuthErrorMessage: () => null,
   getSessionUser: authMocks.getSessionUser,
+  isCustomAvatarUrl: authMocks.isCustomAvatarUrl,
   logout: authMocks.logout,
+  removeCustomAvatar: authMocks.removeCustomAvatar,
   signInWithEmail: authMocks.signInWithEmail,
   signInWithGoogle: vi.fn(),
   signUpWithEmail: authMocks.signUpWithEmail,
+  updateDisplayName: authMocks.updateDisplayName,
+  uploadAvatar: authMocks.uploadAvatar,
 }))
 
 import App from '../src/App'

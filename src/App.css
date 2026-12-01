@@ -42,6 +42,40 @@ yun-header {
   }
 }
 
+.profile-page {
+  max-width: 600px;
+  width: 100%;
+  margin: var(--space-6) auto;
+}
+
+.profile-page-nav {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
+.profile-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 6px 2px;
+  border-radius: 6px;
+}
+
+.profile-back-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.profile-back-link:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
 .profile-card {
   margin-top: var(--space-5);
   padding: var(--space-5);
@@ -75,6 +109,43 @@ yun-header {
   font-weight: 700;
   font-size: 1.125rem;
   flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.profile-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 50%;
+}
+
+.profile-avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.profile-avatar-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.profile-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .profile-meta {
@@ -803,6 +874,14 @@ yun-header {
 @media (max-width: 640px) {
   .portal-main {
     padding: 0 var(--space-4);
+  }
+
+  .profile-page {
+    margin: var(--space-4) auto;
+  }
+
+  .profile-card {
+    padding: var(--space-4);
   }
 
   .hero-section {

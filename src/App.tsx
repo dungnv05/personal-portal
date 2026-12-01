@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import {
   WalletCards,
   Terminal,
@@ -73,11 +82,38 @@ type TechStackItem = {
   icon: string
 }
 
+function isProfilePathname(pathname: string): boolean {
+  return pathname === '/profile' || pathname === '/profile/'
+}
+
+function isLegacyProfileSearch(pathname: string, search: string): boolean {
+  if (pathname !== '/' && pathname !== '') {
+    return false
+  }
+  return new URLSearchParams(search).get('view') === 'profile'
+}
+
+function getInitialPathname(): string {
+  if (typeof window === 'undefined') {
+    return '/'
+  }
+  if (isLegacyProfileSearch(window.location.pathname, window.location.search)) {
+    return '/profile'
+  }
+  return window.location.pathname
+}
+
+function buildLegacyProfileCleanUrl(search: string, hash: string): string {
+  const params = new URLSearchParams(search)
+  params.delete('view')
+  const remainingSearch = params.toString()
+  return `/profile${remainingSearch ? `?${remainingSearch}` : ''}${hash}`
+}
+
 function App() {
   const currentSearch = typeof window !== 'undefined' ? window.location.search : ''
   const searchParams = new URLSearchParams(currentSearch)
   const authParam = searchParams.get('auth')
-  const isProfileView = searchParams.get('view') === 'profile'
   const nextHintHost = getNextTargetLabel(currentSearch)
   const initialOAuthError = getOAuthErrorMessage(currentSearch)
   const captchaEnabled = hasTurnstileSiteKey()
@@ -85,6 +121,8 @@ function App() {
   const headerRef = useRef<YunHeader | null>(null)
   const hasAutoRedirectedRef = useRef(false)
   const hasOpenedNextModalRef = useRef(false)
+  const [currentPathname, setCurrentPathname] = useState<string>(getInitialPathname)
+  const isProfileRoute = isProfilePathname(currentPathname)
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null)
   const [authResolved, setAuthResolved] = useState(false)
   const [blockedNextUrl, setBlockedNextUrl] = useState<string | null>(null)
@@ -163,6 +201,44 @@ function App() {
       active = false
       window.removeEventListener('focus', refreshSession)
       document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [])
+
+  const navigateTo = useCallback((path: '/' | '/profile') => {
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState(null, '', path)
+    }
+    setCurrentPathname(path)
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+    if (!isLegacyProfileSearch(window.location.pathname, window.location.search)) {
+      return
+    }
+    const nextUrl = buildLegacyProfileCleanUrl(window.location.search, window.location.hash)
+    window.history.replaceState(null, '', nextUrl)
+    setCurrentPathname('/profile')
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+    const handlePopState = () => {
+      if (isLegacyProfileSearch(window.location.pathname, window.location.search)) {
+        const nextUrl = buildLegacyProfileCleanUrl(window.location.search, window.location.hash)
+        window.history.replaceState(null, '', nextUrl)
+        setCurrentPathname('/profile')
+        return
+      }
+      setCurrentPathname(window.location.pathname)
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
     }
   }, [])
 
@@ -263,18 +339,59 @@ function App() {
       }
     }
 
+    const onHeaderClick = (event: Event) => {
+      if (!(event instanceof MouseEvent)) {
+        return
+      }
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return
+      }
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+      const anchor = path.find(
+        (node): node is HTMLAnchorElement =>
+          node instanceof HTMLAnchorElement && Boolean(headerEl.shadowRoot?.contains(node)),
+      )
+      if (!anchor) {
+        return
+      }
+      const hrefAttr = anchor.getAttribute('href')
+      if (hrefAttr === '/profile' || hrefAttr === '/profile/') {
+        event.preventDefault()
+        navigateTo('/profile')
+        return
+      }
+      if (
+        typeof window !== 'undefined' &&
+        (hrefAttr === '/' ||
+          hrefAttr === window.location.origin ||
+          hrefAttr === `${window.location.origin}/`)
+      ) {
+        event.preventDefault()
+        navigateTo('/')
+      }
+    }
+
     headerEl.addEventListener('yh-signin-click', onSignInClick)
     headerEl.addEventListener('yh-signup-click', onSignUpClick)
     headerEl.addEventListener('yh-logout', onLogout)
     headerEl.addEventListener('yh-auth-change', onAuthChange)
+    headerEl.addEventListener('click', onHeaderClick)
 
     return () => {
       headerEl.removeEventListener('yh-signin-click', onSignInClick)
       headerEl.removeEventListener('yh-signup-click', onSignUpClick)
       headerEl.removeEventListener('yh-logout', onLogout)
       headerEl.removeEventListener('yh-auth-change', onAuthChange)
+      headerEl.removeEventListener('click', onHeaderClick)
     }
-  }, [])
+  }, [navigateTo])
 
   const handleGoogleSignIn = () => {
     setAuthLoading(true)
@@ -412,6 +529,21 @@ function App() {
 
   const blockedNextHost = blockedNextUrl ? new URL(blockedNextUrl).host : null
 
+  const handleBrandClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return
+    }
+    event.preventDefault()
+    navigateTo('/')
+  }
+
   return (
     <>
       <div className="portal-wrapper">
@@ -420,14 +552,20 @@ function App() {
           ref={headerRef}
           app="portal"
           auth-base={typeof window !== 'undefined' ? window.location.origin : 'https://www.yundev.space'}
-          profile-url="/?view=profile"
+          profile-url="/profile"
         >
-          <div slot="brand" className="brand">
+          <a
+            slot="brand"
+            href="/"
+            className="brand"
+            style={{ textDecoration: 'none' }}
+            onClick={handleBrandClick}
+          >
             <div className="brand-icon">
               <Terminal />
             </div>
             <span className="brand-name">YunDev.space</span>
-          </div>
+          </a>
 
           <div slot="actions" className="social-links">
             <a
@@ -457,112 +595,116 @@ function App() {
               </button>
             </div>
           )}
-          {isProfileView && (
+          {isProfileRoute ? (
             <ProfilePage
               user={currentUser}
               authResolved={authResolved}
               onOpenSignIn={openSignInModal}
               onUserUpdated={setCurrentUser}
+              onNavigateHome={() => navigateTo('/')}
             />
-          )}
-          {/* Hero Section */}
-          <section className="hero-section">
-            <div className="hero-glow" aria-hidden="true"></div>
-            <span className="cyber-tag">An toàn · Đồng bộ · Cá nhân</span>
-            <h1 className="hero-title">
-              Chào mừng đến với <span className="gradient-text-purple">YunDev</span> Ecosystem
-            </h1>
-            <p className="hero-subtitle">
-              Cổng thông tin và thư viện ứng dụng cá nhân độc lập. Tự động đồng bộ tài khoản và phiên đăng nhập trên toàn bộ tên miền phụ <code>*.yundev.space</code>.
-            </p>
-          </section>
+          ) : (
+            <>
+              {/* Hero Section */}
+              <section className="hero-section">
+                <div className="hero-glow" aria-hidden="true"></div>
+                <span className="cyber-tag">An toàn · Đồng bộ · Cá nhân</span>
+                <h1 className="hero-title">
+                  Chào mừng đến với <span className="gradient-text-purple">YunDev</span> Ecosystem
+                </h1>
+                <p className="hero-subtitle">
+                  Cổng thông tin và thư viện ứng dụng cá nhân độc lập. Tự động đồng bộ tài khoản và phiên đăng nhập trên toàn bộ tên miền phụ <code>*.yundev.space</code>.
+                </p>
+              </section>
 
-          {/* Apps Grid */}
-          <section className="apps-section">
-            <div className="section-header">
-              <h2 className="section-title">
-                <AppWindow className="section-title-icon" /> Kho Ứng Dụng Subdomain
-              </h2>
-              <p className="section-subtitle">Mỗi ứng dụng chạy độc lập tại từng Subdomain tương ứng</p>
-            </div>
+              {/* Apps Grid */}
+              <section className="apps-section">
+                <div className="section-header">
+                  <h2 className="section-title">
+                    <AppWindow className="section-title-icon" /> Kho Ứng Dụng Subdomain
+                  </h2>
+                  <p className="section-subtitle">Mỗi ứng dụng chạy độc lập tại từng Subdomain tương ứng</p>
+                </div>
 
-            <div className="apps-grid">
-              {sortedApps.map((app) => {
-                const isLaunchable = app.status === 'Active' || app.status === 'Beta'
-                const badge = STATUS_BADGE[app.status]
-                return (
-                  <div
-                    key={app.name}
-                    className={`cyber-card app-card${isLaunchable ? '' : ' app-card-disabled'}`}
-                  >
-                    <div>
-                      <div className="app-card-top">
-                        {/* App Icon */}
-                        <div className="app-icon">
-                          {app.icon}
+                <div className="apps-grid">
+                  {sortedApps.map((app) => {
+                    const isLaunchable = app.status === 'Active' || app.status === 'Beta'
+                    const badge = STATUS_BADGE[app.status]
+                    return (
+                      <div
+                        key={app.name}
+                        className={`cyber-card app-card${isLaunchable ? '' : ' app-card-disabled'}`}
+                      >
+                        <div>
+                          <div className="app-card-top">
+                            {/* App Icon */}
+                            <div className="app-icon">
+                              {app.icon}
+                            </div>
+
+                            {/* Status Tag */}
+                            <span className={`app-status ${badge.className}`}>
+                              {badge.label}
+                            </span>
+                          </div>
+
+                          {/* App Details */}
+                          <div className="app-meta">
+                            <h3 className="app-name">{app.name}</h3>
+                            <p className="app-desc">{app.desc}</p>
+                          </div>
                         </div>
 
-                        {/* Status Tag */}
-                        <span className={`app-status ${badge.className}`}>
-                          {badge.label}
-                        </span>
+                        {/* Footer of card */}
+                        <div className="app-card-footer">
+                          <div className="app-tags">
+                            {app.tags.map((tag, tIdx) => (
+                              <span key={tIdx} className="tag-badge">{tag}</span>
+                            ))}
+                          </div>
+                          {isLaunchable ? (
+                            <a
+                              href={app.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-secondary btn-launch"
+                            >
+                              <span>{`Truy cập ${app.url.replace('https://', '')}`}</span>
+                              <ExternalLink size={15} />
+                            </a>
+                          ) : (
+                            <span
+                              className="btn btn-secondary btn-launch btn-launch-disabled"
+                              aria-disabled="true"
+                            >
+                              Đang phát triển
+                            </span>
+                          )}
+                        </div>
                       </div>
-
-                      {/* App Details */}
-                      <div className="app-meta">
-                        <h3 className="app-name">{app.name}</h3>
-                        <p className="app-desc">{app.desc}</p>
-                      </div>
-                    </div>
-
-                    {/* Footer of card */}
-                    <div className="app-card-footer">
-                      <div className="app-tags">
-                        {app.tags.map((tag, tIdx) => (
-                          <span key={tIdx} className="tag-badge">{tag}</span>
-                        ))}
-                      </div>
-                      {isLaunchable ? (
-                        <a
-                          href={app.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-secondary btn-launch"
-                        >
-                          <span>{`Truy cập ${app.url.replace('https://', '')}`}</span>
-                          <ExternalLink size={15} />
-                        </a>
-                      ) : (
-                        <span
-                          className="btn btn-secondary btn-launch btn-launch-disabled"
-                          aria-disabled="true"
-                        >
-                          Đang phát triển
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
-
-          {/* Tech Stack Pills */}
-          <section className="tech-section">
-            <div className="section-header">
-              <h2 className="section-title">
-                <Cpu className="section-title-icon section-title-icon-mint" /> Kiến Trúc & Công Nghệ
-              </h2>
-            </div>
-            <div className="tech-grid">
-              {techStack.map((tech, index) => (
-                <div key={index} className="tech-pill">
-                  <span>{tech.icon}</span>
-                  <span>{tech.name}</span>
+                    )
+                  })}
                 </div>
-              ))}
-            </div>
-          </section>
+              </section>
+
+              {/* Tech Stack Pills */}
+              <section className="tech-section">
+                <div className="section-header">
+                  <h2 className="section-title">
+                    <Cpu className="section-title-icon section-title-icon-mint" /> Kiến Trúc & Công Nghệ
+                  </h2>
+                </div>
+                <div className="tech-grid">
+                  {techStack.map((tech, index) => (
+                    <div key={index} className="tech-pill">
+                      <span>{tech.icon}</span>
+                      <span>{tech.name}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
         </main>
 
         {/* Footer */}

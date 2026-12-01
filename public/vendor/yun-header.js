@@ -215,7 +215,7 @@ function F(e) {
 	}
 }
 function I(e, t) {
-	let n = `${t}/?view=profile`;
+	let n = `${t}/profile`;
 	if (!e || M(e)) return n;
 	if (e.startsWith("/") && !e.startsWith("//")) return e;
 	try {
@@ -822,7 +822,9 @@ var J = class extends HTMLElement {
 			let c = document.createElement("span");
 			c.className = "yh-menu-email", c.textContent = e.email ?? "", o.append(s, c), a.append(q(e), o);
 			let l = document.createElement("a");
-			l.className = "yh-menu-item", l.setAttribute("role", "menuitem"), l.href = this.profileUrl, l.textContent = "Hồ sơ";
+			l.className = "yh-menu-item", l.setAttribute("role", "menuitem"), l.href = this.profileUrl, l.textContent = "Hồ sơ", l.addEventListener("click", () => {
+				this._setMenuOpen(!1, !1);
+			});
 			let u = document.createElement("hr");
 			u.className = "yh-menu-divider", u.setAttribute("role", "separator");
 			let d = document.createElement("button");
@@ -830,7 +832,9 @@ var J = class extends HTMLElement {
 				this._handleLogout();
 			}), i.append(a, l), !this.sharedNav) {
 				let e = document.createElement("a");
-				e.className = "yh-menu-item", e.setAttribute("role", "menuitem"), e.href = this.authBase, e.textContent = "Về YunDev.space", i.appendChild(e);
+				e.className = "yh-menu-item", e.setAttribute("role", "menuitem"), e.href = this.authBase, e.textContent = "Về YunDev.space", e.addEventListener("click", () => {
+					this._setMenuOpen(!1, !1);
+				}), i.appendChild(e);
 			}
 			i.append(u, d), this._accountButtonEl = t, this._menuEl = i, this._accountDesktop.append(t, i);
 			return;
@@ -877,13 +881,17 @@ var J = class extends HTMLElement {
 			let a = document.createElement("div");
 			a.className = "yh-sheet-account-actions";
 			let o = document.createElement("a");
-			o.className = "yh-menu-item", o.href = this.profileUrl, o.textContent = "Hồ sơ";
+			o.className = "yh-menu-item", o.href = this.profileUrl, o.textContent = "Hồ sơ", o.addEventListener("click", () => {
+				this._setSheetOpen(!1, !1);
+			});
 			let s = document.createElement("button");
 			if (s.type = "button", s.className = "yh-menu-item", s.disabled = this._loggingOut, s.textContent = this._loggingOut ? "Đang đăng xuất…" : "Đăng xuất (mọi site)", s.addEventListener("click", () => {
 				this._handleLogout();
 			}), a.appendChild(o), !this.sharedNav) {
 				let e = document.createElement("a");
-				e.className = "yh-menu-item", e.href = this.authBase, e.textContent = "Về YunDev.space", a.appendChild(e);
+				e.className = "yh-menu-item", e.href = this.authBase, e.textContent = "Về YunDev.space", e.addEventListener("click", () => {
+					this._setSheetOpen(!1, !1);
+				}), a.appendChild(e);
 			}
 			a.appendChild(s), this._sheetAccount.append(t, a);
 			return;

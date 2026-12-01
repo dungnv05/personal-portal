@@ -7,6 +7,9 @@ const {
   mockSignInWithEmail,
   mockSignUpWithEmail,
   mockUpdateDisplayName,
+  mockUploadAvatar,
+  mockRemoveCustomAvatar,
+  mockIsCustomAvatarUrl,
   mockLogout,
   mockReplaceLocation,
   mockAssignLocation,
@@ -15,6 +18,11 @@ const {
   mockSignInWithEmail: vi.fn(),
   mockSignUpWithEmail: vi.fn(),
   mockUpdateDisplayName: vi.fn(),
+  mockUploadAvatar: vi.fn(),
+  mockRemoveCustomAvatar: vi.fn(),
+  mockIsCustomAvatarUrl: vi.fn((url?: string | null) =>
+    Boolean(url && url.includes('/storage/v1/object/public/avatars/')),
+  ),
   mockLogout: vi.fn(),
   mockReplaceLocation: vi.fn<(url: string) => void>(),
   mockAssignLocation: vi.fn<(url: string) => void>(),
@@ -23,10 +31,13 @@ const {
 vi.mock('../src/utils/sharedAuth', () => ({
   getOAuthErrorMessage: () => null,
   getSessionUser: mockGetSessionUser,
+  isCustomAvatarUrl: mockIsCustomAvatarUrl,
   signInWithEmail: mockSignInWithEmail,
   signInWithGoogle: vi.fn(),
   signUpWithEmail: mockSignUpWithEmail,
   updateDisplayName: mockUpdateDisplayName,
+  uploadAvatar: mockUploadAvatar,
+  removeCustomAvatar: mockRemoveCustomAvatar,
   logout: mockLogout,
 }))
 

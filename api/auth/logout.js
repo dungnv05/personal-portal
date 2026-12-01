@@ -1,8 +1,12 @@
+import { isAllowedOrigin } from '../../shared/allowed-origins.js';
 import {
   applyCors,
   getHeader,
+  getSupabaseConfig,
+  isValidCookieToken,
   parseCookies,
   serializeCookie,
+  shouldAllowDevOrigins,
   timingSafeEqualStrings,
 } from './_helpers.js';
 import { rateLimit } from './_ratelimit.js';
@@ -29,12 +33,28 @@ export default async function handler(req, res) {
     return;
   }
 
+  const origin = getHeader(req, 'origin').trim();
+  if (origin && !isAllowedOrigin(origin, { allowDev: shouldAllowDevOrigins() })) {
+    return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
+  }
+
   const cookies = parseCookies(getHeader(req, 'cookie'));
   const csrfCookie = cookies.csrf;
   const csrfHeader = getHeader(req, 'x-csrf-token').trim();
 
   if (!timingSafeEqualStrings(csrfCookie, csrfHeader)) {
     return res.status(403).json({ ok: false, error: 'csrf_mismatch' });
+  }
+
+  const { supabaseUrl, supabaseAnonKey } = getSupabaseConfig();
+  if (isValidCookieToken(cookies.sb_access) && supabaseUrl && supabaseAnonKey) {
+    await fetch(`${supabaseUrl}/auth/v1/logout?scope=local`, {
+      method: 'POST',
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${cookies.sb_access}`,
+      },
+    }).catch(() => {});
   }
 
   res.setHeader('Set-Cookie', [

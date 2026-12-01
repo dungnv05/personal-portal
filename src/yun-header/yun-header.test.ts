@@ -480,7 +480,7 @@ describe('<yun-header>', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://www.yundev.space/api/auth/me', expect.any(Object))
     const profileLink = Array.from(el.shadowRoot!.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]'))
       .find((a) => a.textContent?.trim() === 'Hồ sơ')
-    expect(profileLink?.getAttribute('href')).toBe('https://www.yundev.space/?view=profile')
+    expect(profileLink?.getAttribute('href')).toBe('https://www.yundev.space/profile')
 
     el.setAttribute('auth-base', 'http://localhost:5173/')
     el.setAttribute('profile-url', '/profile')
@@ -498,7 +498,7 @@ describe('<yun-header>', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('https://www.yundev.space/api/auth/me', expect.any(Object))
     const fallbackProfileLink = Array.from(el.shadowRoot!.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]'))
       .find((a) => a.textContent?.trim() === 'Hồ sơ')
-    expect(fallbackProfileLink?.getAttribute('href')).toBe('https://www.yundev.space/?view=profile')
+    expect(fallbackProfileLink?.getAttribute('href')).toBe('https://www.yundev.space/profile')
   })
 
   it('renders avatar img only for https URLs and falls back to initials otherwise', async () => {
@@ -568,7 +568,7 @@ describe('<yun-header>', () => {
       expect(fetchMock).toHaveBeenCalledWith('https://www.yundev.space/api/auth/me', expect.any(Object))
       const profileLink = Array.from(el.shadowRoot!.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]'))
         .find((a) => a.textContent?.trim() === 'Hồ sơ')
-      expect(profileLink?.getAttribute('href')).toBe('https://www.yundev.space/?view=profile')
+      expect(profileLink?.getAttribute('href')).toBe('https://www.yundev.space/profile')
     }
   })
 
@@ -605,7 +605,7 @@ describe('<yun-header>', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://www.yundev.space/api/auth/me', expect.any(Object))
     const profileLink = Array.from(el.shadowRoot!.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]'))
       .find((a) => a.textContent?.trim() === 'Hồ sơ')
-    expect(profileLink?.getAttribute('href')).toBe('https://www.yundev.space/?view=profile')
+    expect(profileLink?.getAttribute('href')).toBe('https://www.yundev.space/profile')
     expect(isAllowedAuthOrigin('https://www.yundev.space:443', { allowLocalhost: false })).toBe(true)
     expect(isAllowedAuthOrigin('https://www.yundev.space:8443', { allowLocalhost: false })).toBe(false)
   })

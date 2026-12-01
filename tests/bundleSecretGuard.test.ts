@@ -46,6 +46,32 @@ describe('bundle-secret-guard', () => {
     expect(findSecretMarkers(withFakeKey)).toEqual([{ name: 'sb_secret_key', count: 1 }])
   })
 
+  it('detects GOOGLE_CLIENT_SECRET literal marker and GOCSPX- tokens without leaking secret values', () => {
+    const barePrefix = 'const prefix = "GOCSPX-";'
+    expect(findSecretMarkers(barePrefix)).toEqual([])
+
+    const fakeGoogleSecret = 'GOCSPX-abcdefghijklmnopqrstuvwx1234'
+    const sample = `const envName = "GOOGLE_CLIENT_SECRET"; const val = "${fakeGoogleSecret}";`
+    expect(findSecretMarkers(sample)).toEqual([
+      { name: 'GOOGLE_CLIENT_SECRET', count: 1 },
+      { name: 'google_client_secret', count: 1 },
+    ])
+
+    const plugin = bundleSecretGuard()
+    const errorSpy = vi.fn()
+    plugin.generateBundle.call(
+      { error: errorSpy },
+      {},
+      { 'assets/oauth.js': { type: 'chunk', code: sample } },
+    )
+
+    expect(errorSpy).toHaveBeenCalledTimes(1)
+    const msg = String(errorSpy.mock.calls[0]?.[0] ?? '')
+    expect(msg).toContain('GOOGLE_CLIENT_SECRET=1')
+    expect(msg).toContain('google_client_secret=1')
+    expect(msg).not.toContain(fakeGoogleSecret)
+  })
+
   it('flags fake service_role JWTs but allows anon JWTs and malformed JWT-like strings', () => {
     const anonJwt = makeFakeJwt({ role: 'anon', iss: 'fake-test' })
     const serviceRoleJwt = makeFakeJwt({ role: 'service_role', iss: 'fake-test' })

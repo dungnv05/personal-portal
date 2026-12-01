@@ -2,10 +2,12 @@ const LITERAL_MARKERS = [
   'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_SECRET_KEY',
   'SUPABASE_JWT_SECRET',
+  'GOOGLE_CLIENT_SECRET',
   'service_role',
 ]
 
 const SB_SECRET_KEY_REGEX = /sb_secret_[A-Za-z0-9_-]{20,}/g
+const GOOGLE_CLIENT_SECRET_REGEX = /GOCSPX-[A-Za-z0-9_-]{20,}/g
 const JWT_REGEX = /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g
 
 function countLiteralOccurrences(text, needle) {
@@ -79,6 +81,11 @@ export function findSecretMarkers(code) {
   const sbSecretMatches = code.match(SB_SECRET_KEY_REGEX)
   if (sbSecretMatches && sbSecretMatches.length > 0) {
     results.push({ name: 'sb_secret_key', count: sbSecretMatches.length })
+  }
+
+  const googleSecretMatches = code.match(GOOGLE_CLIENT_SECRET_REGEX)
+  if (googleSecretMatches && googleSecretMatches.length > 0) {
+    results.push({ name: 'google_client_secret', count: googleSecretMatches.length })
   }
 
   const jwtMatches = code.match(JWT_REGEX)

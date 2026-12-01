@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import crypto from 'node:crypto';
-import { isAllowedOrigin } from '../../shared/allowed-origins.js';
+import { isAllowedHost, isAllowedOrigin } from '../../shared/allowed-origins.js';
 
 /**
  * Shared helpers for /api/auth/* Vercel serverless functions.
@@ -213,29 +213,11 @@ export function isSessionPastAbsoluteCap(accessToken, nowMs = Date.now()) {
   return nowSec - authTime > SESSION_ABSOLUTE_MAX_AGE;
 }
 
-const ALLOWED_APEX_HOST = 'yundev.space';
-const ALLOWED_SUBDOMAIN_SUFFIX = '.yundev.space';
 const HTTPS_SCHEME_PREFIX = /^https:\/\//i;
 const SAME_ORIGIN_BASE = 'https://yundev.space';
 
 export function isAllowedPortalHost(hostname) {
-  if (typeof hostname !== 'string' || hostname.length === 0) {
-    return false;
-  }
-  const normalized = hostname.toLowerCase();
-  if (normalized === ALLOWED_APEX_HOST) {
-    return true;
-  }
-  if (!normalized.endsWith(ALLOWED_SUBDOMAIN_SUFFIX)) {
-    return false;
-  }
-  if (normalized.length <= ALLOWED_SUBDOMAIN_SUFFIX.length) {
-    return false;
-  }
-  if (normalized.startsWith('.') || normalized.includes('..')) {
-    return false;
-  }
-  return true;
+  return isAllowedHost(hostname);
 }
 
 export function resolveSafeNextUrl(rawNext, fallback = '/') {
@@ -298,7 +280,7 @@ export function resolveRequestOrigin(req) {
   }
 
   const localMatch = /^(localhost|127\.0\.0\.1)(?::(\d{1,5}))?$/.exec(rawHost);
-  if (localMatch) {
+  if (localMatch && shouldAllowDevOrigins()) {
     const port = localMatch[2] ? `:${localMatch[2]}` : '';
     return { origin: `http://${localMatch[1]}${port}`, isLocal: true };
   }
@@ -588,7 +570,9 @@ export function buildUserPayload(rawUser) {
     sanitizeDisplayName(metadata?.full_name) ??
     null;
   const avatarUrl =
+    sanitizeAvatarUrl(metadata?.custom_avatar_url) ??
     sanitizeAvatarUrl(metadata?.avatar_url) ??
+    sanitizeAvatarUrl(metadata?.picture) ??
     sanitizeAvatarUrl(rawUser?.avatar_url) ??
     null;
   return {

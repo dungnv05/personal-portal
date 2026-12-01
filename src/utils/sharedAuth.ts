@@ -352,31 +352,50 @@ export type UpdateProfileResult = {
   error: Error | null
 }
 
-async function postProfileDisplayName(name: string): Promise<Response> {
-  const csrfToken = getCsrfToken()
-  return fetch('/api/auth/profile', {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-csrf-token': csrfToken,
-    },
-    body: JSON.stringify({ display_name: name }),
-  })
+const CUSTOM_AVATAR_PATH_SEGMENT = '/storage/v1/object/public/avatars/'
+
+/** Returns true when the avatar URL points to a user-uploaded custom avatar in storage. */
+export function isCustomAvatarUrl(url: string | null | undefined): boolean {
+  return Boolean(url && url.includes(CUSTOM_AVATAR_PATH_SEGMENT))
 }
 
-export async function updateDisplayName(name: string): Promise<UpdateProfileResult> {
+async function mutateAuthProfile(
+  endpoint: string,
+  method: 'POST' | 'DELETE',
+  errorPrefix: string,
+  jsonBody?: Record<string, unknown>,
+): Promise<UpdateProfileResult> {
   if (typeof fetch !== 'function') {
     return { user: null, error: new Error('Fetch unavailable.') }
   }
 
+  const sendRequest = () => {
+    const csrfToken = getCsrfToken()
+    const headers: Record<string, string> =
+      jsonBody !== undefined
+        ? {
+            'Content-Type': 'application/json',
+            'x-csrf-token': csrfToken,
+          }
+        : {
+            'x-csrf-token': csrfToken,
+          }
+
+    return fetch(endpoint, {
+      method,
+      credentials: 'include',
+      headers,
+      ...(jsonBody !== undefined ? { body: JSON.stringify(jsonBody) } : {}),
+    })
+  }
+
   let response: Response
   try {
-    response = await postProfileDisplayName(name)
+    response = await sendRequest()
   } catch (err: unknown) {
     return {
       user: null,
-      error: toError(err, 'Failed to update profile.'),
+      error: toError(err, `${errorPrefix}.`),
     }
   }
 
@@ -384,11 +403,11 @@ export async function updateDisplayName(name: string): Promise<UpdateProfileResu
     const refreshed = await tryRefreshSession()
     if (refreshed) {
       try {
-        response = await postProfileDisplayName(name)
+        response = await sendRequest()
       } catch (err: unknown) {
         return {
           user: null,
-          error: toError(err, 'Failed to update profile.'),
+          error: toError(err, `${errorPrefix}.`),
         }
       }
     }
@@ -397,8 +416,8 @@ export async function updateDisplayName(name: string): Promise<UpdateProfileResu
   if (response.status !== 200) {
     const errorCode = await readErrorCode(response)
     const message = errorCode
-      ? `Failed to update profile (${response.status}: ${errorCode}).`
-      : `Failed to update profile (${response.status}).`
+      ? `${errorPrefix} (${response.status}: ${errorCode}).`
+      : `${errorPrefix} (${response.status}).`
     return {
       user: null,
       error: new Error(message),
@@ -424,6 +443,28 @@ export async function updateDisplayName(name: string): Promise<UpdateProfileResu
   }
 
   return { user, error: null }
+}
+
+export async function updateDisplayName(name: string): Promise<UpdateProfileResult> {
+  return mutateAuthProfile('/api/auth/profile', 'POST', 'Failed to update profile', {
+    display_name: name,
+  })
+}
+
+/** Uploads a sanitized base64 avatar image to /api/auth/avatar. */
+export async function uploadAvatar(
+  imageBase64: string,
+  contentType: string,
+): Promise<UpdateProfileResult> {
+  return mutateAuthProfile('/api/auth/avatar', 'POST', 'Failed to upload avatar', {
+    image_base64: imageBase64,
+    content_type: contentType,
+  })
+}
+
+/** Removes the user's custom avatar via DELETE /api/auth/avatar. */
+export async function removeCustomAvatar(): Promise<UpdateProfileResult> {
+  return mutateAuthProfile('/api/auth/avatar', 'DELETE', 'Failed to remove avatar')
 }
 
 export async function logout(): Promise<LogoutResult> {

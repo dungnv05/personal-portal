@@ -55,16 +55,23 @@ function warnUpstashErrorOnce() {
 }
 
 export function getClientIp(req) {
+  const realIp = getHeader(req, 'x-real-ip').trim();
+  if (realIp) {
+    return realIp;
+  }
+  const vercelForwarded = getHeader(req, 'x-vercel-forwarded-for');
+  if (vercelForwarded) {
+    const first = vercelForwarded.split(',')[0]?.trim();
+    if (first) {
+      return first;
+    }
+  }
   const forwarded = getHeader(req, 'x-forwarded-for');
   if (forwarded) {
     const first = forwarded.split(',')[0]?.trim();
     if (first) {
       return first;
     }
-  }
-  const realIp = getHeader(req, 'x-real-ip').trim();
-  if (realIp) {
-    return realIp;
   }
   return 'unknown';
 }
