@@ -2,7 +2,7 @@ import { isAllowedHost } from '../../shared/allowed-origins.js'
 import { sharedRefresh } from '../shared-auth/refreshCoordinator'
 import { resolveTheme, setTheme, THEME_EVENT, type YunTheme } from './theme'
 
-export type YunHeaderApp = 'portal' | 'tinh-luong' | 'brse' | 'vang-vong' | 'ivf'
+export type YunHeaderApp = 'portal' | 'tinh-luong' | 'brse' | 'vang-vong' | 'ivf' | 'baby-journey'
 export type YunHeaderVariant = 'bar' | 'overlay'
 export type YunHeaderState = 'loading' | 'signed-out' | 'signed-in' | 'expired' | 'error'
 

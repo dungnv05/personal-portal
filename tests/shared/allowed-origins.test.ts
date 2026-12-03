@@ -17,7 +17,7 @@ const REJECTED_SUBDOMAINS = [
 ]
 
 describe('SH-3 shared allowed-host list', () => {
-  it('accepts the exact 6 production hosts and rejects evil/vault/nested subdomains', () => {
+  it('accepts the exact 7 production hosts and rejects evil/vault/nested subdomains', () => {
     expect(PROD_HOSTS).toEqual([
       'yundev.space',
       'www.yundev.space',
@@ -25,6 +25,7 @@ describe('SH-3 shared allowed-host list', () => {
       'brse.yundev.space',
       'vang-vong-su-viet.yundev.space',
       'ivf-journey.yundev.space',
+      'baby-journey.yundev.space',
     ])
 
     for (const host of PROD_HOSTS) {
@@ -50,7 +51,7 @@ describe('SH-3 shared allowed-host list', () => {
   })
 
   it('gates dev origins behind allowDev', () => {
-    expect(PROD_ORIGINS).toHaveLength(6)
+    expect(PROD_ORIGINS).toHaveLength(7)
     for (const devOrigin of DEV_ORIGINS) {
       expect(isAllowedOrigin(devOrigin, { allowDev: false })).toBe(false)
       expect(isAllowedOrigin(devOrigin, { allowDev: true })).toBe(true)

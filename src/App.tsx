@@ -21,6 +21,7 @@ import {
   UserPlus,
   Gamepad2,
   Activity,
+  Baby,
 } from 'lucide-react'
 import {
   getOAuthErrorMessage,
@@ -502,6 +503,15 @@ function App() {
       status: 'Active',
       color: '#10b981',
       tags: ['React', 'Tailwind', 'Supabase'],
+    },
+    {
+      name: 'Hành Trình Lớn Khôn',
+      desc: 'Cẩm nang & sổ theo dõi nuôi dạy bé 0–12 tháng (tiêm chủng VN, WHO, mốc phát triển, ăn dặm) kết nối từ IVF Journey.',
+      icon: <Baby />,
+      url: 'https://baby-journey.yundev.space',
+      status: 'Beta',
+      color: '#2b6e5b',
+      tags: ['0-12m', 'WHO', 'Tiêm chủng', 'Supabase'],
     },
     {
       name: 'PM / BrSE Track',

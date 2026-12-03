@@ -5,7 +5,8 @@ var e = Object.freeze([
 	"tinh-luong.yundev.space",
 	"brse.yundev.space",
 	"vang-vong-su-viet.yundev.space",
-	"ivf-journey.yundev.space"
+	"ivf-journey.yundev.space",
+	"baby-journey.yundev.space"
 ]);
 Object.freeze(e.map((e) => `https://${e}`)), Object.freeze(["http://localhost:5173", "http://127.0.0.1:5173"]);
 function t(t) {

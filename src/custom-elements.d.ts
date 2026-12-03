@@ -5,7 +5,7 @@ export type YunHeaderElementAttributes = DetailedHTMLProps<
   HTMLAttributes<YunHeader>,
   YunHeader
 > & {
-  app?: 'portal' | 'tinh-luong' | 'brse' | 'vang-vong' | 'ivf' | string
+  app?: 'portal' | 'tinh-luong' | 'brse' | 'vang-vong' | 'ivf' | 'baby-journey' | string
   'auth-base'?: string
   variant?: 'bar' | 'overlay'
   'profile-url'?: string

@@ -5,6 +5,7 @@ export const PROD_HOSTS = Object.freeze([
   'brse.yundev.space',
   'vang-vong-su-viet.yundev.space',
   'ivf-journey.yundev.space',
+  'baby-journey.yundev.space',
 ]);
 
 export const PROD_ORIGINS = Object.freeze(

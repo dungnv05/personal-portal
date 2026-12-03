@@ -13,6 +13,7 @@ import { isSharedRateLimitConfigured, rateLimit } from './auth/_ratelimit.js';
 
 const ALLOWED_ORIGINS = Object.freeze({
   'https://ivf-journey.yundev.space': true,
+  'https://baby-journey.yundev.space': true,
 });
 const ALLOWED_METHODS = 'GET, PUT, OPTIONS';
 const ALLOWED_HEADERS = 'content-type, x-csrf-token';
