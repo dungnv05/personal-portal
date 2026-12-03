@@ -352,7 +352,8 @@ revoke all on table public.child_food_logs from public, anon, authenticated;
 
 grant select, insert, update, delete on table public.child_profiles to authenticated;
 grant select, delete on table public.child_members to authenticated;
-grant select, insert, update, delete on table public.child_invites to authenticated;
+grant select, insert, delete on table public.child_invites to authenticated;
+grant update (revoked_at) on table public.child_invites to authenticated;
 grant select, insert, update, delete on table public.child_growth_logs to authenticated;
 grant select, insert, update, delete on table public.child_vaccines to authenticated;
 grant select, insert, update, delete on table public.child_milestones to authenticated;

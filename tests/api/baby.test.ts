@@ -447,4 +447,29 @@ describe('/api/baby handler', () => {
       }),
     )
   })
+
+  it('DELETE /api/baby/growth?id=... supports bodyless DELETE with CSRF', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/v1/user')) {
+        return new Response(JSON.stringify({ id: USER_A }), { status: 200 })
+      }
+      if (url.includes(`child_growth_logs?id=eq.${LOG_ID}`) && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 })
+      }
+      return new Response('[]', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = createMockRes()
+    await babyHandler(
+      createMockReq({
+        method: 'DELETE',
+        headers: jsonHeaders(),
+        query: { path: 'growth', id: LOG_ID },
+      }),
+      res,
+    )
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toEqual({ ok: true, deletedId: LOG_ID })
+  })
 })
