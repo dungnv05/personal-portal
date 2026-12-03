@@ -32,8 +32,15 @@ export default async function handler(req, res) {
 
   const cookies = parseCookies(getHeader(req, 'cookie'));
   const accessToken = cookies.sb_access;
+  const hasAccessCookie = typeof accessToken === 'string' && accessToken.length > 0;
+  const hasRefreshContext =
+    isValidCookieToken(cookies.sb_refresh) || isValidCookieToken(cookies.csrf);
 
   if (!isValidCookieToken(accessToken)) {
+    if (!hasAccessCookie && !hasRefreshContext) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({ ok: false, user: null });
+    }
     return res.status(401).json({ ok: false });
   }
 

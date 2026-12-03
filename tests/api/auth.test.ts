@@ -460,24 +460,52 @@ describe('serverless auth endpoints (/api/auth/*)', () => {
       expect(res.getHeader('set-cookie')).toBeUndefined()
     })
 
-    it('returns 401 without calling Supabase when sb_access cookie is absent', async () => {
+    it('returns 200 with ok:false and user:null (no-store) without calling Supabase when no auth cookies are present', async () => {
       const fetchMock = vi.fn()
       vi.stubGlobal('fetch', fetchMock)
 
-      const req = createMockReq({
-        method: 'GET',
-        headers: {
-          origin: 'https://yundev.space',
-          cookie: 'csrf=only-csrf',
-        },
-      })
-      const res = createMockRes()
+      for (const cookieHeader of [undefined, '', 'theme=dark; lang=vi']) {
+        const req = createMockReq({
+          method: 'GET',
+          headers: {
+            origin: 'https://brse.yundev.space',
+            ...(cookieHeader !== undefined ? { cookie: cookieHeader } : {}),
+          },
+        })
+        const res = createMockRes()
 
-      await meHandler(req, res)
+        await meHandler(req, res)
 
-      expect(res.statusCode).toBe(401)
-      expect(res.body).toEqual({ ok: false })
-      expect(res.getHeader('set-cookie')).toBeUndefined()
+        expect(res.statusCode).toBe(200)
+        expect(res.body).toEqual({ ok: false, user: null })
+        expect(res.getHeader('cache-control')).toBe('no-store')
+        expect(res.getHeader('set-cookie')).toBeUndefined()
+      }
+
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('returns 401 without calling Supabase when sb_access is absent but csrf or sb_refresh is present', async () => {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+
+      for (const cookieHeader of ['csrf=only-csrf', 'sb_refresh=refresh-tok', 'sb_refresh=refresh-tok; csrf=only-csrf']) {
+        const req = createMockReq({
+          method: 'GET',
+          headers: {
+            origin: 'https://yundev.space',
+            cookie: cookieHeader,
+          },
+        })
+        const res = createMockRes()
+
+        await meHandler(req, res)
+
+        expect(res.statusCode).toBe(401)
+        expect(res.body).toEqual({ ok: false })
+        expect(res.getHeader('set-cookie')).toBeUndefined()
+      }
+
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
