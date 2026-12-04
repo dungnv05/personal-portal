@@ -229,6 +229,8 @@ describe('/api/baby handler', () => {
 
   it('POST /api/baby/profiles enforces consent_nd13 on first child and reuses prior consent on 2nd child', async () => {
     let hasExisting = false
+    let lastCreated: Record<string, unknown> | null = null
+    let postCall: { url: string; prefer?: string } | null = null
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith('/auth/v1/user')) {
         return new Response(JSON.stringify({ id: USER_A }), { status: 200 })
@@ -239,9 +241,17 @@ describe('/api/baby handler', () => {
           { status: 200 },
         )
       }
-      if (url.includes('child_profiles?select=*') && init?.method === 'POST') {
-        const payload = JSON.parse(String(init.body))
-        return new Response(JSON.stringify([{ id: CHILD_ID, ...payload }]), { status: 201 })
+      if (url.endsWith('/rest/v1/child_profiles') && init?.method === 'POST') {
+        const headers = init.headers as Record<string, string> | undefined
+        postCall = { url, prefer: headers?.Prefer }
+        const payload = JSON.parse(String(init.body)) as Record<string, unknown>
+        expect(typeof payload.id).toBe('string')
+        expect(payload.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+        lastCreated = payload
+        return new Response(null, { status: 201 })
+      }
+      if (lastCreated && url.includes(`child_profiles?id=eq.${encodeURIComponent(String(lastCreated.id))}&select=*&limit=1`)) {
+        return new Response(JSON.stringify([lastCreated]), { status: 200 })
       }
       return new Response('[]', { status: 200 })
     })
@@ -272,10 +282,20 @@ describe('/api/baby handler', () => {
       }),
       res2,
     )
+    expect(postCall).toEqual({
+      url: `${TEST_SUPABASE_URL}/rest/v1/child_profiles`,
+      prefer: 'return=minimal',
+    })
     expect(res2.statusCode).toBe(201)
-    expect((res2.body as { profile: { consent_nd13_at: string } }).profile.consent_nd13_at).toBe(
-      '2026-12-01T10:00:00Z',
-    )
+    expect(res2.body).toEqual({
+      ok: true,
+      profile: expect.objectContaining({
+        id: lastCreated?.id,
+        myRole: 'owner',
+        membersCount: 1,
+        consent_nd13_at: '2026-12-01T10:00:00Z',
+      }),
+    })
   })
 
   it('DELETE /api/baby/profiles enforces owner-only and exact confirmNickname', async () => {

@@ -44,6 +44,7 @@ async function pgRequest(ctx, pathWithQuery, init = {}) {
     } catch {
       // ignore
     }
+    console.warn('[baby] PostgREST error', { status: response.status, code: errBody?.code || null });
     return { ok: false, status: response.status, error: 'storage_error', detail: errBody };
   }
 
@@ -101,7 +102,9 @@ export async function handleProfiles(ctx) {
       consentAt = priorConsent;
     }
 
+    const profileId = crypto.randomUUID();
     const insertPayload = {
+      id: profileId,
       owner_id: userId,
       nickname: check.data.nickname,
       status: check.data.status,
@@ -113,26 +116,34 @@ export async function handleProfiles(ctx) {
       consent_nd13_at: consentAt,
     };
 
-    const inserted = await pgRequest(ctx, 'child_profiles?select=*', {
+    const inserted = await pgRequest(ctx, 'child_profiles', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Prefer: 'return=representation',
+        Prefer: 'return=minimal',
       },
       body: JSON.stringify(insertPayload),
     });
 
-    if (!inserted.ok || !Array.isArray(inserted.data) || inserted.data.length === 0) {
+    if (!inserted.ok) {
       return res.status(inserted.status === 400 ? 400 : 502).json({
         ok: false,
         error: inserted.status === 400 ? 'invalid_profile_data' : 'storage_error',
       });
     }
 
+    const fetched = await pgRequest(
+      ctx,
+      `child_profiles?id=eq.${encodeURIComponent(profileId)}&select=*&limit=1`,
+    );
+    if (!fetched.ok || !Array.isArray(fetched.data) || fetched.data.length === 0) {
+      return res.status(502).json({ ok: false, error: 'storage_error' });
+    }
+
     return res.status(201).json({
       ok: true,
       profile: {
-        ...inserted.data[0],
+        ...fetched.data[0],
         myRole: 'owner',
         membersCount: 1,
       },

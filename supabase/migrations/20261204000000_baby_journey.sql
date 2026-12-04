@@ -364,7 +364,7 @@ drop policy if exists child_profiles_select_member on public.child_profiles;
 drop policy if exists child_profiles_insert_owner on public.child_profiles;
 drop policy if exists child_profiles_update_member on public.child_profiles;
 drop policy if exists child_profiles_delete_owner on public.child_profiles;
-create policy child_profiles_select_member on public.child_profiles for select to authenticated using (public.is_child_member(id));
+create policy child_profiles_select_member on public.child_profiles for select to authenticated using (owner_id = (select auth.uid()) or public.is_child_member(id));
 create policy child_profiles_insert_owner on public.child_profiles for insert to authenticated with check ((select auth.uid()) = owner_id);
 create policy child_profiles_update_member on public.child_profiles for update to authenticated using (public.is_child_member(id)) with check (public.is_child_member(id));
 create policy child_profiles_delete_owner on public.child_profiles for delete to authenticated using (public.is_child_owner(id));
