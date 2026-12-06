@@ -28,6 +28,9 @@ const ALLOWED_HEADERS = 'content-type, x-csrf-token';
  *   preview and production never allow localhost origins.
  */
 export function shouldAllowDevOrigins() {
+  if (process.env.CF_WORKERS === '1') {
+    return process.env.APP_ENV === 'development' && process.env.NODE_ENV !== 'production';
+  }
   return (
     (process.env.VERCEL_ENV === 'development' ||
       (process.env.VERCEL_ENV === undefined && process.env.VERCEL !== '1')) &&

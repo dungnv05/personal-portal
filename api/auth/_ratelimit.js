@@ -55,6 +55,10 @@ function warnUpstashErrorOnce() {
 }
 
 export function getClientIp(req) {
+  const cfIp = getHeader(req, 'cf-connecting-ip').trim();
+  if (cfIp) {
+    return cfIp;
+  }
   const realIp = getHeader(req, 'x-real-ip').trim();
   if (realIp) {
     return realIp;
