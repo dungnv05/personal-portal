@@ -84,12 +84,16 @@ export async function handleCfLeaderboard(req, res, env) {
       .all();
 
     const rows = Array.isArray(result?.results) ? result.results : [];
-    const entries = rows.map((row, idx) => ({
-      rank: idx + 1,
-      display_name: typeof row.player_name === 'string' && row.player_name.trim() ? row.player_name : 'Anh Hùng',
-      max_unlocked_stage: Number(row.max_unlocked_stage || 0),
-      pvp_score: Number(row.pvp_score || 0),
-    }));
+    const entries = rows.map((row, idx) => {
+      const rawName = typeof row.player_name === 'string' ? row.player_name.trim() : '';
+      const safeName = !rawName || rawName.includes('@') ? 'Anh Hùng' : rawName;
+      return {
+        rank: idx + 1,
+        display_name: safeName,
+        max_unlocked_stage: Number(row.max_unlocked_stage || 0),
+        pvp_score: Number(row.pvp_score || 0),
+      };
+    });
 
     res.setHeader('Cache-Control', 'public, max-age=30');
     return res.status(200).json({ ok: true, entries });

@@ -16,7 +16,10 @@ export default {
       RL_API: { type: "rate-limit", namespace: "1002", simple: { limit: 120, period: 60 } },
       EMAIL: { type: "send-email" },
       AVATARS_PUBLIC_URL: { type: "text", value: "https://avatars.yundev.space" },
-      AUTH_BACKEND: { type: "text", value: "supabase" },
+      AUTH_BACKEND: { type: "text", value: "cloudflare" },
+      CLOUD_SAVE_ENABLED: { type: "text", value: "true" },
+      IVF_DUE_DATE_SYNC_ENABLED: { type: "text", value: "true" },
+      EMAIL_FROM: { type: "text", value: "no-reply@mail.yundev.space" },
     },
   },
 };

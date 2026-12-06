@@ -12,7 +12,7 @@ function escapeHtml(str) {
  */
 export async function sendPasswordResetEmail(
   emailBinding,
-  { to, resetUrl, fromEmail = 'no-reply@yundev.space', fromName = 'YunDev.space' },
+  { to, resetUrl, fromEmail = 'no-reply@mail.yundev.space', fromName = 'YunDev.space' },
 ) {
   if (!emailBinding || typeof emailBinding.send !== 'function') {
     return { ok: false, error: 'email_unconfigured' };

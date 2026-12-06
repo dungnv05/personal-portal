@@ -241,6 +241,7 @@ export async function handleCfAuth(pathname, req, res, env) {
       await sendPasswordResetEmail(env.EMAIL, {
         to: result.email,
         resetUrl,
+        fromEmail: (env.EMAIL_FROM || '').trim() || 'no-reply@mail.yundev.space',
       });
     }
     return res.status(200).json({ ok: true });

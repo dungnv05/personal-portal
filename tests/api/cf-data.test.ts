@@ -439,4 +439,27 @@ describe('Cloudflare D1 Data Layer (save, pregnancy, baby, leaderboard + IDOR)',
       { rank: 2, display_name: 'Tướng Một', max_unlocked_stage: 12, pvp_score: 1500 },
     ])
   })
+
+  it('redirects apex yundev.space to www.yundev.space with 308 and serves CF config', async () => {
+    const env = makeEnv()
+    const apexRes = await handleFetch(
+      new Request('https://yundev.space/profile?a=1'),
+      env,
+    )
+    expect(apexRes.status).toBe(308)
+    expect(apexRes.headers.get('location')).toBe('https://www.yundev.space/profile?a=1')
+
+    const cfgRes = await handleFetch(
+      new Request('https://www.yundev.space/api/config', {
+        headers: { Origin: 'https://www.yundev.space' },
+      }),
+      env,
+    )
+    expect(cfgRes.status).toBe(200)
+    expect(await cfgRes.json()).toEqual({
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      authBackend: 'cloudflare',
+    })
+  })
 })

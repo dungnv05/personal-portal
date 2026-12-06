@@ -166,6 +166,12 @@ function createSupabaseClient(url: string, anonKey: string): SupabaseClient {
   })
 }
 
+let runtimeAuthBackend = String(import.meta.env.VITE_AUTH_BACKEND ?? '').trim().toLowerCase()
+
+export function isCloudflareAuth(): boolean {
+  return runtimeAuthBackend === 'cloudflare'
+}
+
 // Initialize Supabase client without localStorage token persistence.
 export let supabase: SupabaseClient = createSupabaseClient(
   SUPABASE_CONFIG.url,
@@ -177,8 +183,14 @@ if (isDummyUrl && typeof fetch === 'function') {
   fetch('/api/config')
     .then((res) => (res.ok ? res.json() : null))
     .then((data: unknown) => {
+      if (!isRecord(data)) {
+        return
+      }
+      if (data.authBackend === 'cloudflare') {
+        runtimeAuthBackend = 'cloudflare'
+        return
+      }
       if (
-        isRecord(data) &&
         typeof data.supabaseUrl === 'string' &&
         data.supabaseUrl.length > 0 &&
         typeof data.supabaseAnonKey === 'string' &&
@@ -198,6 +210,46 @@ export async function signUpWithEmail(
   password: string,
   captchaToken?: string | null,
 ): ReturnType<SupabaseClient['auth']['signUp']> {
+  if (isCloudflareAuth()) {
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password,
+          ...(captchaToken ? { captcha_token: captchaToken } : {}),
+        }),
+      })
+      const payload: unknown = await response.json().catch(() => null)
+      if (!response.ok || (isRecord(payload) && payload.ok === false)) {
+        const code = isRecord(payload) && typeof payload.error === 'string' ? payload.error : `register_${response.status}`
+        const msg =
+          code === 'email_already_exists'
+            ? 'Email này đã được đăng ký.'
+            : code === 'weak_password'
+              ? 'Mật khẩu phải có từ 8 đến 128 ký tự.'
+              : code === 'captcha_failed'
+                ? 'Xác minh CAPTCHA thất bại. Vui lòng thử lại.'
+                : `Đăng ký thất bại (${code}).`
+        return { data: { user: null, session: null }, error: new Error(msg) } as unknown as Awaited<
+          ReturnType<SupabaseClient['auth']['signUp']>
+        >
+      }
+      const user = extractSessionUser(payload)
+      clearLegacyAuthStorage()
+      return { data: { user, session: null }, error: null } as unknown as Awaited<
+        ReturnType<SupabaseClient['auth']['signUp']>
+      >
+    } catch (err: unknown) {
+      return {
+        data: { user: null, session: null },
+        error: toError(err, 'Không thể kết nối máy chủ đăng ký.'),
+      } as unknown as Awaited<ReturnType<SupabaseClient['auth']['signUp']>>
+    }
+  }
+
   const credentials = captchaToken
     ? { email, password, options: { captchaToken } }
     : { email, password }
@@ -209,6 +261,44 @@ export async function signInWithEmail(
   password: string,
   captchaToken?: string | null,
 ): Promise<SignInResult> {
+  if (isCloudflareAuth()) {
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password,
+          ...(captchaToken ? { captcha_token: captchaToken } : {}),
+        }),
+      })
+      const payload: unknown = await response.json().catch(() => null)
+      if (response.status === 403 && isRecord(payload) && payload.error === 'password_reset_required') {
+        const err = Object.assign(
+          new Error('Tài khoản đã được chuyển sang hệ thống mới. Vui lòng đặt lại mật khẩu một lần qua email.'),
+          { code: 'password_reset_required' },
+        )
+        return { data: { user: null }, error: err }
+      }
+      if (!response.ok || (isRecord(payload) && payload.ok === false)) {
+        const code = isRecord(payload) && typeof payload.error === 'string' ? payload.error : `login_${response.status}`
+        const msg =
+          code === 'invalid_credentials'
+            ? 'Email hoặc mật khẩu không đúng.'
+            : code === 'captcha_failed'
+              ? 'Xác minh CAPTCHA thất bại. Vui lòng thử lại.'
+              : `Đăng nhập thất bại (${code}).`
+        return { data: { user: null }, error: new Error(msg) }
+      }
+      const user = extractSessionUser(payload)
+      clearLegacyAuthStorage()
+      return { data: { user }, error: null }
+    } catch (err: unknown) {
+      return { data: { user: null }, error: toError(err, 'Không thể kết nối máy chủ đăng nhập.') }
+    }
+  }
+
   const credentials = captchaToken
     ? { email, password, options: { captchaToken } }
     : { email, password }
@@ -353,10 +443,56 @@ export type UpdateProfileResult = {
 }
 
 const CUSTOM_AVATAR_PATH_SEGMENT = '/storage/v1/object/public/avatars/'
+const R2_AVATAR_PREFIX = 'https://avatars.yundev.space/'
 
 /** Returns true when the avatar URL points to a user-uploaded custom avatar in storage. */
 export function isCustomAvatarUrl(url: string | null | undefined): boolean {
-  return Boolean(url && url.includes(CUSTOM_AVATAR_PATH_SEGMENT))
+  return Boolean(url && (url.includes(CUSTOM_AVATAR_PATH_SEGMENT) || url.startsWith(R2_AVATAR_PREFIX)))
+}
+
+export async function requestPasswordReset(email: string): Promise<{ ok: boolean; error: Error | null }> {
+  try {
+    const response = await fetch('/api/auth/password-reset/request', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    })
+    const payload: unknown = await response.json().catch(() => null)
+    if (!response.ok || (isRecord(payload) && payload.ok === false)) {
+      const code = isRecord(payload) && typeof payload.error === 'string' ? payload.error : `reset_${response.status}`
+      return { ok: false, error: new Error(`Không thể gửi yêu cầu đặt lại mật khẩu (${code}).`) }
+    }
+    return { ok: true, error: null }
+  } catch (err: unknown) {
+    return { ok: false, error: toError(err, 'Không thể kết nối máy chủ đặt lại mật khẩu.') }
+  }
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  newPassword: string,
+): Promise<{ ok: boolean; error: Error | null }> {
+  try {
+    const response = await fetch('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, new_password: newPassword }),
+    })
+    const payload: unknown = await response.json().catch(() => null)
+    if (!response.ok || (isRecord(payload) && payload.ok === false)) {
+      const code = isRecord(payload) && typeof payload.error === 'string' ? payload.error : `confirm_${response.status}`
+      const msg =
+        code === 'weak_password'
+          ? 'Mật khẩu mới phải có từ 8 đến 128 ký tự.'
+          : 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'
+      return { ok: false, error: new Error(msg) }
+    }
+    return { ok: true, error: null }
+  } catch (err: unknown) {
+    return { ok: false, error: toError(err, 'Không thể đặt lại mật khẩu.') }
+  }
 }
 
 async function mutateAuthProfile(

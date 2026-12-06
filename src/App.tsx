@@ -24,8 +24,10 @@ import {
   Baby,
 } from 'lucide-react'
 import {
+  confirmPasswordReset,
   getOAuthErrorMessage,
   getSessionUser,
+  requestPasswordReset,
   signInWithEmail,
   signInWithGoogle,
   signUpWithEmail,
@@ -115,6 +117,8 @@ function App() {
   const currentSearch = typeof window !== 'undefined' ? window.location.search : ''
   const searchParams = new URLSearchParams(currentSearch)
   const authParam = searchParams.get('auth')
+  const resetTokenParam = searchParams.get('token')?.trim() || ''
+  const isInitialResetConfirm = authParam === 'reset' && resetTokenParam.length > 0
   const nextHintHost = getNextTargetLabel(currentSearch)
   const initialOAuthError = getOAuthErrorMessage(currentSearch)
   const captchaEnabled = hasTurnstileSiteKey()
@@ -128,9 +132,14 @@ function App() {
   const [authResolved, setAuthResolved] = useState(false)
   const [blockedNextUrl, setBlockedNextUrl] = useState<string | null>(null)
   const [showAuthModal, setShowAuthModal] = useState(
-    () => getInitialAuthModalOpen(currentSearch) || initialOAuthError !== null,
+    () => getInitialAuthModalOpen(currentSearch) || initialOAuthError !== null || isInitialResetConfirm,
   )
   const [isSignUp, setIsSignUp] = useState(() => authParam === 'signup')
+  const [authView, setAuthView] = useState<'auth' | 'reset-request' | 'reset-confirm'>(
+    () => (isInitialResetConfirm ? 'reset-confirm' : 'auth'),
+  )
+  const [resetToken, setResetToken] = useState(() => resetTokenParam)
+  const [needsPasswordResetPrompt, setNeedsPasswordResetPrompt] = useState(false)
 
   // Auth Form State
   const [authEmail, setAuthEmail] = useState('')
@@ -144,10 +153,13 @@ function App() {
   const [turnstileResetKey, setTurnstileResetKey] = useState(0)
 
   const activeCaptchaToken = isSignUp ? signUpCaptchaToken : signInCaptchaToken
-  const isSubmitDisabled = authLoading || (captchaEnabled && !activeCaptchaToken)
+  const isSubmitDisabled =
+    authLoading || (authView === 'auth' && captchaEnabled && !activeCaptchaToken)
 
   const openSignInModal = () => {
     setIsSignUp(false)
+    setAuthView('auth')
+    setNeedsPasswordResetPrompt(false)
     setAuthMessage(null)
     setSignInCaptchaToken(null)
     setSignUpCaptchaToken(null)
@@ -156,6 +168,8 @@ function App() {
 
   const openSignUpModal = () => {
     setIsSignUp(true)
+    setAuthView('auth')
+    setNeedsPasswordResetPrompt(false)
     setAuthMessage(null)
     setSignInCaptchaToken(null)
     setSignUpCaptchaToken(null)
@@ -164,12 +178,15 @@ function App() {
 
   const closeAuthModal = () => {
     setShowAuthModal(false)
+    setNeedsPasswordResetPrompt(false)
     setSignInCaptchaToken(null)
     setSignUpCaptchaToken(null)
   }
 
   const switchAuthMode = (nextIsSignUp: boolean) => {
     setIsSignUp(nextIsSignUp)
+    setAuthView('auth')
+    setNeedsPasswordResetPrompt(false)
     setAuthMessage(null)
     setSignInCaptchaToken(null)
     setSignUpCaptchaToken(null)
@@ -400,8 +417,67 @@ function App() {
     signInWithGoogle(window.location.search)
   }
 
+  const handleTriggerResetRequest = async () => {
+    if (!authEmail.trim()) {
+      setAuthView('reset-request')
+      setNeedsPasswordResetPrompt(false)
+      setAuthMessage(null)
+      return
+    }
+    setAuthLoading(true)
+    setAuthMessage(null)
+    const { ok, error } = await requestPasswordReset(authEmail.trim())
+    setAuthLoading(false)
+    if (!ok && error) {
+      setAuthMessage({ type: 'error', text: error.message })
+      return
+    }
+    setNeedsPasswordResetPrompt(false)
+    setAuthMessage({
+      type: 'success',
+      text: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
+    })
+  }
+
   const handleAuthSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+
+    if (authView === 'reset-request') {
+      setAuthLoading(true)
+      setAuthMessage(null)
+      const { ok, error } = await requestPasswordReset(authEmail.trim())
+      setAuthLoading(false)
+      if (!ok && error) {
+        setAuthMessage({ type: 'error', text: error.message })
+        return
+      }
+      setAuthMessage({
+        type: 'success',
+        text: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được gửi.',
+      })
+      return
+    }
+
+    if (authView === 'reset-confirm') {
+      setAuthLoading(true)
+      setAuthMessage(null)
+      const { ok, error } = await confirmPasswordReset(resetToken, authPassword)
+      setAuthLoading(false)
+      if (!ok && error) {
+        setAuthMessage({ type: 'error', text: error.message })
+        return
+      }
+      setResetToken('')
+      setAuthPassword('')
+      setAuthView('auth')
+      setIsSignUp(false)
+      setAuthMessage({
+        type: 'success',
+        text: 'Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.',
+      })
+      return
+    }
+
     if (captchaEnabled && !activeCaptchaToken) {
       setAuthMessage({ type: 'error', text: 'Vui lòng hoàn tất xác minh CAPTCHA.' })
       return
@@ -409,6 +485,7 @@ function App() {
 
     setAuthLoading(true)
     setAuthMessage(null)
+    setNeedsPasswordResetPrompt(false)
 
     try {
       if (isSignUp) {
@@ -423,7 +500,7 @@ function App() {
           clearNextRedirectGuard(readSessionStorageSafe())
           assignLocation(nextTarget)
         } else {
-          setAuthMessage({ type: 'success', text: 'Đăng ký thành công! Vui lòng kiểm tra email để xác nhận (nếu có).' })
+          setAuthMessage({ type: 'success', text: 'Đăng ký thành công! Bạn có thể đăng nhập ngay.' })
           void headerRef.current?.refresh()
         }
       } else {
@@ -432,7 +509,12 @@ function App() {
           authPassword,
           signInCaptchaToken ?? undefined,
         )
-        if (error) throw error
+        if (error) {
+          if ((error as { code?: string }).code === 'password_reset_required') {
+            setNeedsPasswordResetPrompt(true)
+          }
+          throw error
+        }
         const nextTarget = resolveNextUrl(window.location.search)
         if (nextTarget !== null) {
           clearNextRedirectGuard(readSessionStorageSafe())
@@ -719,7 +801,7 @@ function App() {
 
         {/* Footer */}
         <footer className="portal-footer">
-          <p>© 2026 YunDev.space. Tích hợp Supabase Authentication & Multi-Subdomain SSO.</p>
+          <p>© 2026 YunDev.space. Tích hợp Cloudflare Workers & Multi-Subdomain SSO.</p>
         </footer>
       </div>
 
@@ -728,7 +810,21 @@ function App() {
         <div className="auth-modal-overlay" onClick={closeAuthModal}>
           <div className="cyber-card auth-modal-card" onClick={(e: MouseEvent<HTMLDivElement>) => e.stopPropagation()}>
             <div className="auth-modal-header">
-              <h3>{isSignUp ? <UserPlus size={20} /> : <Lock size={20} />} {isSignUp ? 'Tạo Tài Khoản YunDev' : 'Đăng Nhập YunDev'}</h3>
+              <h3>
+                {authView === 'reset-request' || authView === 'reset-confirm' ? (
+                  <>
+                    <Lock size={20} /> Đặt Lại Mật Khẩu
+                  </>
+                ) : isSignUp ? (
+                  <>
+                    <UserPlus size={20} /> Tạo Tài Khoản YunDev
+                  </>
+                ) : (
+                  <>
+                    <Lock size={20} /> Đăng Nhập YunDev
+                  </>
+                )}
+              </h3>
               <button type="button" className="btn-close" onClick={closeAuthModal} aria-label="Đóng">
                 <X size={18} />
               </button>
@@ -737,97 +833,160 @@ function App() {
             {authMessage && (
               <div className={`auth-alert ${authMessage.type === 'error' ? 'auth-alert-error' : 'auth-alert-success'}`}>
                 {authMessage.text}
+                {needsPasswordResetPrompt && (
+                  <div style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="auth-switch-link"
+                      disabled={authLoading}
+                      onClick={() => {
+                        void handleTriggerResetRequest()
+                      }}
+                    >
+                      Gửi email đặt lại mật khẩu
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
-            {!isSignUp && nextHintHost && (
+            {authView === 'auth' && !isSignUp && nextHintHost && (
               <p className="auth-next-hint" role="status">
                 {`Sign in to continue to ${nextHintHost}`}
               </p>
             )}
 
-            <button
-              type="button"
-              className="btn btn-google"
-              onClick={handleGoogleSignIn}
-              disabled={authLoading}
-            >
-              <svg className="btn-google-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.29 14.29A7.2 7.2 0 0 1 4.91 12c0-.79.14-1.57.38-2.29v-3.1H1.29a12 12 0 0 0 0 10.78l4-3.1Z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l4 3.1c.94-2.84 3.59-4.94 6.71-4.94Z"
-                />
-              </svg>
-              <span>Tiếp tục với Google</span>
-            </button>
+            {authView === 'auth' && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-google"
+                  onClick={handleGoogleSignIn}
+                  disabled={authLoading}
+                >
+                  <svg className="btn-google-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.29 14.29A7.2 7.2 0 0 1 4.91 12c0-.79.14-1.57.38-2.29v-3.1H1.29a12 12 0 0 0 0 10.78l4-3.1Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l4 3.1c.94-2.84 3.59-4.94 6.71-4.94Z"
+                    />
+                  </svg>
+                  <span>Tiếp tục với Google</span>
+                </button>
 
-            <div className="auth-divider" role="separator">
-              <span>hoặc</span>
-            </div>
+                <div className="auth-divider" role="separator">
+                  <span>hoặc</span>
+                </div>
+              </>
+            )}
 
             <form onSubmit={handleAuthSubmit} className="auth-form">
-              <div className="auth-input-group">
-                <label htmlFor="auth-email">Địa chỉ Email</label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  required
-                  placeholder="name@yundev.space"
-                  value={authEmail}
-                  onChange={handleEmailChange}
-                />
-              </div>
-
-              <div className="auth-input-group">
-                <label htmlFor="auth-password">Mật khẩu</label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  value={authPassword}
-                  onChange={handlePasswordChange}
-                />
-              </div>
-
-              <div id="turnstile-slot" className="turnstile-slot">
-                {isSignUp ? (
-                  <Turnstile
-                    key={`signup-${turnstileResetKey}`}
-                    theme="dark"
-                    onToken={setSignUpCaptchaToken}
+              {authView !== 'reset-confirm' && (
+                <div className="auth-input-group">
+                  <label htmlFor="auth-email">Địa chỉ Email</label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    placeholder="name@yundev.space"
+                    value={authEmail}
+                    onChange={handleEmailChange}
                   />
-                ) : (
-                  <Turnstile
-                    key={`signin-${turnstileResetKey}`}
-                    theme="dark"
-                    onToken={setSignInCaptchaToken}
+                </div>
+              )}
+
+              {authView !== 'reset-request' && (
+                <div className="auth-input-group">
+                  <label htmlFor="auth-password">
+                    {authView === 'reset-confirm' ? 'Mật khẩu mới (tối thiểu 8 ký tự)' : 'Mật khẩu'}
+                  </label>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    minLength={authView === 'reset-confirm' || isSignUp ? 8 : undefined}
+                    placeholder="••••••••"
+                    value={authPassword}
+                    onChange={handlePasswordChange}
                   />
-                )}
-              </div>
+                </div>
+              )}
+
+              {authView === 'auth' && (
+                <div id="turnstile-slot" className="turnstile-slot">
+                  {isSignUp ? (
+                    <Turnstile
+                      key={`signup-${turnstileResetKey}`}
+                      theme="dark"
+                      onToken={setSignUpCaptchaToken}
+                    />
+                  ) : (
+                    <Turnstile
+                      key={`signin-${turnstileResetKey}`}
+                      theme="dark"
+                      onToken={setSignInCaptchaToken}
+                    />
+                  )}
+                </div>
+              )}
 
               <button type="submit" className="btn btn-primary btn-launch btn-auth-submit" disabled={isSubmitDisabled}>
-                {authLoading ? 'Đang xử lý...' : (isSignUp ? 'Đăng ký ngay' : 'Đăng nhập')}
+                {authLoading
+                  ? 'Đang xử lý...'
+                  : authView === 'reset-request'
+                    ? 'Gửi liên kết đặt lại'
+                    : authView === 'reset-confirm'
+                      ? 'Cập nhật mật khẩu mới'
+                      : isSignUp
+                        ? 'Đăng ký ngay'
+                        : 'Đăng nhập'}
               </button>
             </form>
 
             <div className="auth-modal-footer">
-              {isSignUp ? (
-                <span>Đã có tài khoản? <button type="button" className="auth-switch-link" onClick={() => switchAuthMode(false)}>Đăng nhập ngay</button></span>
+              {authView === 'reset-request' || authView === 'reset-confirm' ? (
+                <span>
+                  <button type="button" className="auth-switch-link" onClick={() => switchAuthMode(false)}>
+                    Quay lại đăng nhập
+                  </button>
+                </span>
+              ) : isSignUp ? (
+                <span>
+                  Đã có tài khoản?{' '}
+                  <button type="button" className="auth-switch-link" onClick={() => switchAuthMode(false)}>
+                    Đăng nhập ngay
+                  </button>
+                </span>
               ) : (
-                <span>Chưa có tài khoản? <button type="button" className="auth-switch-link" onClick={() => switchAuthMode(true)}>Đăng ký tài khoản</button></span>
+                <span>
+                  Chưa có tài khoản?{' '}
+                  <button type="button" className="auth-switch-link" onClick={() => switchAuthMode(true)}>
+                    Đăng ký tài khoản
+                  </button>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="auth-switch-link"
+                    onClick={() => {
+                      setAuthView('reset-request')
+                      setNeedsPasswordResetPrompt(false)
+                      setAuthMessage(null)
+                    }}
+                  >
+                    Quên mật khẩu?
+                  </button>
+                </span>
               )}
             </div>
           </div>

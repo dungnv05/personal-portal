@@ -1,3 +1,4 @@
+import { applyCors } from '../api/auth/_helpers.js';
 import configHandler from '../api/config.js';
 import pregnancyHandler from '../api/pregnancy.js';
 import saveHandler from '../api/save.js';
@@ -210,6 +211,17 @@ function normalizeApiPath(pathname) {
 
 export async function handleFetch(request, env = {}) {
   const url = new URL(request.url);
+  if (url.hostname === 'yundev.space') {
+    return new Response(null, {
+      status: 308,
+      headers: {
+        Location: `https://www.yundev.space${url.pathname}${url.search}`,
+        'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+        'Cache-Control': 'public, max-age=300',
+      },
+    });
+  }
+
   const pathname = url.pathname;
   const normalized = normalizeApiPath(pathname);
 
@@ -237,6 +249,16 @@ export async function handleFetch(request, env = {}) {
   }
 
   if (env.AUTH_BACKEND === 'cloudflare') {
+    if (normalized === '/api/config') {
+      return invokeApiHandler(request, env, (req, res) => {
+        if (applyCors(req, res, 'GET, OPTIONS')) return;
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET, OPTIONS');
+          return res.status(405).json({ ok: false, error: 'method_not_allowed' });
+        }
+        return res.status(200).json({ supabaseUrl: '', supabaseAnonKey: '', authBackend: 'cloudflare' });
+      });
+    }
     if (CF_AUTH_ROUTES.has(normalized)) {
       return invokeApiHandler(request, env, (req, res) => handleCfAuth(normalized, req, res, env));
     }
