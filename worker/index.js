@@ -11,6 +11,10 @@ import avatarHandler from '../api/auth/avatar.js';
 import oauthGoogleHandler from '../api/auth/oauth/google.js';
 import oauthCallbackHandler from '../api/auth/oauth/callback.js';
 import { handleCfAuth } from './cf-auth/handlers.js';
+import { handleCfBaby } from './cf-data/baby.js';
+import { handleCfLeaderboard } from './cf-data/leaderboard.js';
+import { handleCfPregnancy } from './cf-data/pregnancy.js';
+import { handleCfSave } from './cf-data/save.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -228,8 +232,29 @@ export async function handleFetch(request, env = {}) {
     );
   }
 
-  if (env.AUTH_BACKEND === 'cloudflare' && CF_AUTH_ROUTES.has(normalized)) {
-    return invokeApiHandler(request, env, (req, res) => handleCfAuth(normalized, req, res, env));
+  if (normalized === '/api/leaderboard') {
+    return invokeApiHandler(request, env, (req, res) => handleCfLeaderboard(req, res, env));
+  }
+
+  if (env.AUTH_BACKEND === 'cloudflare') {
+    if (CF_AUTH_ROUTES.has(normalized)) {
+      return invokeApiHandler(request, env, (req, res) => handleCfAuth(normalized, req, res, env));
+    }
+    if (normalized === '/api/save') {
+      return invokeApiHandler(request, env, (req, res) => handleCfSave(req, res, env));
+    }
+    if (normalized === '/api/pregnancy') {
+      return invokeApiHandler(request, env, (req, res) => handleCfPregnancy(req, res, env));
+    }
+    if (normalized === '/api/baby' || normalized.startsWith('/api/baby/')) {
+      const subPath = normalized.slice('/api/baby'.length).replace(/^\/+/, '');
+      return invokeApiHandler(
+        request,
+        env,
+        (req, res) => handleCfBaby(req, res, env),
+        subPath ? { path: subPath } : {},
+      );
+    }
   }
 
   if (Object.prototype.hasOwnProperty.call(EXACT_ROUTES, normalized)) {
