@@ -608,12 +608,12 @@ function App() {
     },
     {
       name: 'pm-toolkit',
-      desc: 'Bộ 29 AI Agent Skills mã nguồn mở (MIT, agentskills.io) cho 4 vai trò PM, BrSE, PjM, TPM trên OpenBot, Claude Code, Cursor, Codex & Antigravity, kèm Multi-Agent Ops Starter Kit và module QA/Notion.',
+      desc: 'Multi-Agent Operating System & 29 AI Agent Skills mã nguồn mở (MIT, agentskills.io) cho 4 vai trò PM, BrSE, PjM, TPM trên OpenBot, Claude Code, Cursor, Codex & Antigravity.',
       icon: <FolderGit2 />,
       url: 'https://github.com/dungnv05/pm-toolkit',
       status: 'Active',
       color: '#3b82f6',
-      tags: ['29 Agent Skills', 'PM / BrSE / PjM / TPM', 'agentskills.io', 'MIT'],
+      tags: ['Multi-Agent Ops', '29 Agent Skills', 'PM / BrSE / PjM / TPM', 'MIT'],
     },
     {
       name: 'Lạc Việt Linh Thành',
