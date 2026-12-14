@@ -23,6 +23,7 @@ import {
   Activity,
   Baby,
   FolderGit2,
+  Castle,
 } from 'lucide-react'
 import {
   confirmPasswordReset,
@@ -613,6 +614,15 @@ function App() {
       status: 'Active',
       color: '#3b82f6',
       tags: ['Notion', 'Robot + Playwright', 'Multi-Agent Ops', 'MIT'],
+    },
+    {
+      name: 'Lạc Việt Linh Thành',
+      desc: 'Web Game 3D Tower Defense (WebGPU/WebGL2, VN/EN) lấy cảm hứng từ 5 trận đánh lịch sử Việt Nam: Cổ Loa, Bạch Đằng, Như Nguyệt, Chi Lăng và Ngọc Hồi – Đống Đa.',
+      icon: <Castle />,
+      url: 'https://lac-viet-td.yundev.space',
+      status: 'Active',
+      color: '#ea580c',
+      tags: ['3D Tower Defense', 'WebGPU / WebGL2', 'VN / EN'],
     },
   ]
 
