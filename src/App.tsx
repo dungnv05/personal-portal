@@ -22,6 +22,7 @@ import {
   Gamepad2,
   Activity,
   Baby,
+  FolderGit2,
 } from 'lucide-react'
 import {
   confirmPasswordReset,
@@ -603,6 +604,15 @@ function App() {
       status: 'Beta',
       color: '#8b5cf6',
       tags: ['Learning', 'PM/BrSE', 'Career Path', 'Glossary'],
+    },
+    {
+      name: 'pm-toolkit',
+      desc: 'Bộ công cụ PM/QA mã nguồn mở (MIT): template PRD & bàn giao Notion, QA tự động Robot Framework + Playwright, prompt nghiệm thu và Multi-Agent Ops Starter Kit.',
+      icon: <FolderGit2 />,
+      url: 'https://github.com/dungnv05/pm-toolkit',
+      status: 'Active',
+      color: '#3b82f6',
+      tags: ['Notion', 'Robot + Playwright', 'Multi-Agent Ops', 'MIT'],
     },
   ]
 
