@@ -608,12 +608,12 @@ function App() {
     },
     {
       name: 'pm-toolkit',
-      desc: 'Bộ công cụ PM/QA mã nguồn mở (MIT): template PRD & bàn giao Notion, QA tự động Robot Framework + Playwright, prompt nghiệm thu và Multi-Agent Ops Starter Kit.',
+      desc: 'Bộ 29 AI Agent Skills mã nguồn mở (MIT, agentskills.io) cho 4 vai trò PM, BrSE, PjM, TPM trên OpenBot, Claude Code, Cursor, Codex & Antigravity, kèm Multi-Agent Ops Starter Kit và module QA/Notion.',
       icon: <FolderGit2 />,
       url: 'https://github.com/dungnv05/pm-toolkit',
       status: 'Active',
       color: '#3b82f6',
-      tags: ['Notion', 'Robot + Playwright', 'Multi-Agent Ops', 'MIT'],
+      tags: ['29 Agent Skills', 'PM / BrSE / PjM / TPM', 'agentskills.io', 'MIT'],
     },
     {
       name: 'Lạc Việt Linh Thành',
