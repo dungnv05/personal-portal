@@ -195,6 +195,25 @@ describe('Portal app cards', () => {
     expect(salaryFlowCard?.linkElement).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
+  it('renders Anime Poker card with Active badge, tags, and link to https://poker.yundev.space', () => {
+    const { container } = render(<App />)
+    const cards = readRenderedCards(container)
+    const pokerCard = cards.find((card) => card.name === 'Anime Poker')
+
+    expect(pokerCard).toBeDefined()
+    expect(pokerCard?.statusElement).toHaveClass('status-active')
+    expect(pokerCard?.statusText).toBe('Active')
+    expect(pokerCard?.linkElement).toBeInTheDocument()
+    expect(pokerCard?.linkElement).toHaveAttribute('href', 'https://poker.yundev.space')
+    expect(pokerCard?.linkElement).toHaveAttribute('target', '_blank')
+    expect(pokerCard?.linkElement).toHaveAttribute('rel', 'noopener noreferrer')
+
+    const tagTexts = Array.from(
+      pokerCard?.element.querySelectorAll<HTMLElement>('.tag-badge') ?? [],
+    ).map((tag) => tag.textContent?.trim() ?? '')
+    expect(tagTexts).toEqual(['NLHE Poker', 'Anime VIP', 'AI Bots & Friends', 'VN / EN'])
+  })
+
   it('renders app cards under the Supabase mock without attempting real network calls', () => {
     const extractUrl = (args: unknown[]): string => {
       const input = args[0]

@@ -24,6 +24,7 @@ import {
   Baby,
   FolderGit2,
   Castle,
+  Spade,
 } from 'lucide-react'
 import {
   confirmPasswordReset,
@@ -623,6 +624,15 @@ function App() {
       status: 'Active',
       color: '#ea580c',
       tags: ['3D Tower Defense', 'WebGPU / WebGL2', 'VN / EN'],
+    },
+    {
+      name: 'Anime Poker',
+      desc: 'Poker Texas Hold’em (NLHE) phong cách Anime VIP chơi cùng bạn bè & AI Bots: 9 nhân vật biểu cảm động, 24 sticker 3 bộ, 6 Cut-In cảm xúc, đồ ném Canvas VFX và âm thanh sống động.',
+      icon: <Spade />,
+      url: 'https://poker.yundev.space',
+      status: 'Active',
+      color: '#e11d48',
+      tags: ['NLHE Poker', 'Anime VIP', 'AI Bots & Friends', 'VN / EN'],
     },
   ]
 
